@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>sprite-slicer</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button id="btn-open-image" type="button" class="btn btn-primary">Open Spritesheet</button>
+          <span id="image-meta" class="image-meta">No image loaded</span>
+        </div>
+        <div class="top-bar-right">
+          <div class="zoom-presets" role="group" aria-label="Zoom presets">
+            <button id="btn-zoom-fit" type="button" class="btn btn-ghost">Fit</button>
+            <button data-zoom="1" type="button" class="btn btn-ghost">100%</button>
+            <button data-zoom="2" type="button" class="btn btn-ghost">200%</button>
+            <button data-zoom="4" type="button" class="btn btn-ghost">400%</button>
+          </div>
+          <span id="zoom-indicator" class="zoom-indicator">100%</span>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="sidebar">
+          <section class="panel-group">
+            <h2 class="panel-title">Grid Mode</h2>
+            <div class="segmented-control" role="radiogroup" aria-label="Grid Mode">
+              <label class="segmented-option">
+                <input type="radio" name="grid-mode" value="size" checked />
+                <span>Cell Size</span>
+              </label>
+              <label class="segmented-option">
+                <input type="radio" name="grid-mode" value="count" />
+                <span>Grid Count</span>
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-group">
+            <h2 class="panel-title">Dimensions &amp; Count</h2>
+            <div class="field-grid">
+              <label class="field">
+                <span>Tile W (px)</span>
+                <input id="input-tile-w" type="number" min="1" step="1" value="64" />
+              </label>
+              <label class="field">
+                <span>Tile H (px)</span>
+                <input id="input-tile-h" type="number" min="1" step="1" value="64" />
+              </label>
+              <label class="field">
+                <span>Columns</span>
+                <input id="input-cols" type="number" min="1" step="1" value="1" disabled />
+              </label>
+              <label class="field">
+                <span>Rows</span>
+                <input id="input-rows" type="number" min="1" step="1" value="1" disabled />
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-group">
+            <h2 class="panel-title">Offset &amp; Spacing</h2>
+            <div class="field-grid">
+              <label class="field">
+                <span>Offset X</span>
+                <input id="input-offset-x" type="number" min="0" step="1" value="0" />
+              </label>
+              <label class="field">
+                <span>Offset Y</span>
+                <input id="input-offset-y" type="number" min="0" step="1" value="0" />
+              </label>
+              <label class="field">
+                <span>Spacing X</span>
+                <input id="input-spacing-x" type="number" min="0" step="1" value="0" />
+              </label>
+              <label class="field">
+                <span>Spacing Y</span>
+                <input id="input-spacing-y" type="number" min="0" step="1" value="0" />
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-group">
+            <h2 class="panel-title">Filters</h2>
+            <label class="checkbox-field">
+              <input id="input-skip-empty" type="checkbox" checked />
+              <span>Skip empty frames (alpha == 0)</span>
+            </label>
+          </section>
+
+          <section class="panel-group">
+            <h2 class="panel-title">Export</h2>
+            <label class="field">
+              <span>Filename Prefix</span>
+              <input id="input-prefix" type="text" value="sprite" placeholder="sprite" />
+            </label>
+            <div class="output-dir-row">
+              <input id="input-output-dir" type="text" readonly placeholder="Select output directory..." />
+              <button id="btn-choose-output" type="button" class="btn btn-secondary">Browse</button>
+            </div>
+            <button id="btn-export" type="button" class="btn btn-primary btn-full" disabled>
+              Slice &amp; Export PNGs
+            </button>
+            <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+          </section>
+        </aside>
+
+        <main id="viewport-container" class="viewport-container">
+          <canvas id="preview-canvas" class="preview-canvas"></canvas>
+          <div id="empty-state" class="empty-state">
+            <p>Open a PNG, WebP, JPG, or BMP spritesheet to begin.</p>
+          </div>
+          <div id="drop-overlay" class="drop-overlay hidden">
+            <span>Drop spritesheet to load</span>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

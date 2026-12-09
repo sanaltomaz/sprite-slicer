@@ -1,0 +1,19 @@
+[package]
+name = "sprite-slicer"
+version = "0.1.0"
+description = "Fast, low-footprint desktop utility to slice spritesheets into individual PNG frames"
+authors = ["sprite-slicer contributors"]
+edition = "2021"
+
+[lib]
+name = "sprite_slicer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+image = "0.25"
