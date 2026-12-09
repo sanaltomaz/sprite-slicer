@@ -35,9 +35,12 @@ npm run tauri dev
 ```
 
 ## Documentation
-- [Project Specification](docs/SPEC.md)
 
+- [Project Specification](docs/SPEC.md)
+- [Spec-Driven Design Workflow](docs/SDD_WORKFLOW.md)
+- [Feature Specifications](docs/specs/README.md)
 - [Architecture Overview](docs/ARCHITECTURE.md)
+- [Architecture Decision Records (ADRs)](docs/adr/README.md)
 
 ## License
 This project is licensed under the MIT License.
