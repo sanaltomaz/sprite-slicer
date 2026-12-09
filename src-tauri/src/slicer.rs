@@ -1,0 +1,250 @@
+use image::{imageops, GenericImageView, ImageFormat, RgbaImage};
+use std::path::Path;
+
+/// Validates slicing parameters and slices an in-memory RGBA8 image into PNG frames.
+///
+/// Returns `(exported_count, skipped_count)` on success.
+#[allow(clippy::too_many_arguments)]
+pub fn slice_rgba_image(
+    rgba: &RgbaImage,
+    output_dir: &Path,
+    prefix: &str,
+    tile_w: u32,
+    tile_h: u32,
+    offset_x: u32,
+    offset_y: u32,
+    spacing_x: u32,
+    spacing_y: u32,
+    skip_empty: bool,
+) -> Result<(u32, u32), String> {
+    if tile_w == 0 || tile_h == 0 {
+        return Err("Tile width and height must be greater than zero.".to_string());
+    }
+
+    let trimmed_prefix = prefix.trim();
+    if trimmed_prefix.is_empty() {
+        return Err("Export prefix must not be empty.".to_string());
+    }
+
+    let (img_w, img_h) = rgba.dimensions();
+    let first_x_fits = matches!(offset_x.checked_add(tile_w), Some(end_x) if end_x <= img_w);
+    let first_y_fits = matches!(offset_y.checked_add(tile_h), Some(end_y) if end_y <= img_h);
+
+    if !first_x_fits || !first_y_fits {
+        return Err("Offset and tile dimensions exceed source image bounds.".to_string());
+    }
+
+    std::fs::create_dir_all(output_dir).map_err(|err| {
+        format!(
+            "Failed to create output directory '{}': {err}",
+            output_dir.display()
+        )
+    })?;
+
+    let step_x = tile_w.checked_add(spacing_x);
+    let step_y = tile_h.checked_add(spacing_y);
+
+    let mut exported_count: u32 = 0;
+    let mut skipped_count: u32 = 0;
+
+    let mut y = offset_y;
+    while matches!(y.checked_add(tile_h), Some(end_y) if end_y <= img_h) {
+        let mut x = offset_x;
+        while matches!(x.checked_add(tile_w), Some(end_x) if end_x <= img_w) {
+            let sub = imageops::crop_imm(rgba, x, y, tile_w, tile_h);
+
+            if skip_empty && sub.pixels().all(|(_, _, pixel)| pixel[3] == 0) {
+                skipped_count = skipped_count.saturating_add(1);
+            } else {
+                let filename = format!("{trimmed_prefix}_{exported_count:03}.png");
+                let out_path = output_dir.join(filename);
+                sub.to_image()
+                    .save_with_format(&out_path, ImageFormat::Png)
+                    .map_err(|err| {
+                        format!("Failed to write frame '{}': {err}", out_path.display())
+                    })?;
+                exported_count = exported_count.saturating_add(1);
+            }
+
+            match step_x.and_then(|step| x.checked_add(step)) {
+                Some(next_x) => x = next_x,
+                None => break,
+            }
+        }
+
+        match step_y.and_then(|step| y.checked_add(step)) {
+            Some(next_y) => y = next_y,
+            None => break,
+        }
+    }
+
+    Ok((exported_count, skipped_count))
+}
+
+/// Loads an image file from disk, normalizes it to RGBA8, and slices it into PNG frames.
+#[allow(clippy::too_many_arguments)]
+pub fn slice_spritesheet_file(
+    image_path: &Path,
+    output_dir: &Path,
+    prefix: &str,
+    tile_w: u32,
+    tile_h: u32,
+    offset_x: u32,
+    offset_y: u32,
+    spacing_x: u32,
+    spacing_y: u32,
+    skip_empty: bool,
+) -> Result<(u32, u32), String> {
+    if tile_w == 0 || tile_h == 0 {
+        return Err("Tile width and height must be greater than zero.".to_string());
+    }
+
+    if prefix.trim().is_empty() {
+        return Err("Export prefix must not be empty.".to_string());
+    }
+
+    let dynamic_image = image::open(image_path).map_err(|err| {
+        format!(
+            "Failed to open spritesheet '{}': {err}",
+            image_path.display()
+        )
+    })?;
+    let rgba = dynamic_image.to_rgba8();
+
+    slice_rgba_image(
+        &rgba, output_dir, prefix, tile_w, tile_h, offset_x, offset_y, spacing_x, spacing_y,
+        skip_empty,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+    use std::path::PathBuf;
+
+    struct TempTestDir {
+        path: PathBuf,
+    }
+
+    impl TempTestDir {
+        fn new(test_name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("sprite_slicer_test_{test_name}"));
+            let _ = std::fs::remove_dir_all(&path);
+            Self { path }
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn test_basic_slicing_without_filter() {
+        let dir = TempTestDir::new("basic_slicing");
+        let rgba = RgbaImage::from_pixel(128, 128, Rgba([255, 0, 0, 255]));
+
+        let (exported, skipped) =
+            slice_rgba_image(&rgba, &dir.path, "hero", 64, 64, 0, 0, 0, 0, false)
+                .expect("slicing should succeed");
+
+        assert_eq!(exported, 4);
+        assert_eq!(skipped, 0);
+        for index in 0..4 {
+            assert!(dir.path.join(format!("hero_{index:03}.png")).exists());
+        }
+    }
+
+    #[test]
+    fn test_skip_empty_preserves_gapless_numbering() {
+        let dir_filtered = TempTestDir::new("skip_empty_true");
+        let dir_unfiltered = TempTestDir::new("skip_empty_false");
+
+        let mut rgba = RgbaImage::from_pixel(128, 64, Rgba([0, 0, 0, 0]));
+        rgba.put_pixel(10, 10, Rgba([10, 20, 30, 255]));
+
+        let (exported_filtered, skipped_filtered) = slice_rgba_image(
+            &rgba,
+            &dir_filtered.path,
+            "tile",
+            64,
+            64,
+            0,
+            0,
+            0,
+            0,
+            true,
+        )
+        .expect("filtered slicing should succeed");
+
+        assert_eq!(exported_filtered, 1);
+        assert_eq!(skipped_filtered, 1);
+        assert!(dir_filtered.path.join("tile_000.png").exists());
+        assert!(!dir_filtered.path.join("tile_001.png").exists());
+
+        let (exported_all, skipped_all) = slice_rgba_image(
+            &rgba,
+            &dir_unfiltered.path,
+            "tile",
+            64,
+            64,
+            0,
+            0,
+            0,
+            0,
+            false,
+        )
+        .expect("unfiltered slicing should succeed");
+
+        assert_eq!(exported_all, 2);
+        assert_eq!(skipped_all, 0);
+        assert!(dir_unfiltered.path.join("tile_000.png").exists());
+        assert!(dir_unfiltered.path.join("tile_001.png").exists());
+    }
+
+    #[test]
+    fn test_offset_spacing_and_partial_remainder() {
+        let dir = TempTestDir::new("offset_spacing");
+        let mut rgba = RgbaImage::from_pixel(25, 25, Rgba([0, 0, 0, 0]));
+        rgba.put_pixel(2, 3, Rgba([255, 100, 50, 255]));
+        rgba.put_pixel(12, 3, Rgba([50, 200, 255, 255]));
+
+        let (exported, skipped) =
+            slice_rgba_image(&rgba, &dir.path, "cell", 8, 8, 2, 3, 2, 2, true)
+                .expect("offset/spacing slicing should succeed");
+
+        assert_eq!(exported, 2);
+        assert_eq!(skipped, 2);
+
+        let frame_0 = image::open(dir.path.join("cell_000.png"))
+            .expect("frame 0 should open")
+            .to_rgba8();
+        let frame_1 = image::open(dir.path.join("cell_001.png"))
+            .expect("frame 1 should open")
+            .to_rgba8();
+
+        assert_eq!(*frame_0.get_pixel(0, 0), Rgba([255, 100, 50, 255]));
+        assert_eq!(*frame_1.get_pixel(0, 0), Rgba([50, 200, 255, 255]));
+    }
+
+    #[test]
+    fn test_error_edge_cases() {
+        let dir = TempTestDir::new("error_edge_cases");
+        let rgba = RgbaImage::from_pixel(32, 32, Rgba([255, 255, 255, 255]));
+
+        let zero_tile = slice_rgba_image(&rgba, &dir.path, "err", 0, 16, 0, 0, 0, 0, true);
+        assert!(zero_tile.is_err());
+        assert!(!dir.path.exists());
+
+        let out_of_bounds = slice_rgba_image(&rgba, &dir.path, "err", 16, 16, 40, 0, 0, 0, true);
+        assert!(out_of_bounds.is_err());
+        assert!(!dir.path.exists());
+
+        let overflow_offset =
+            slice_rgba_image(&rgba, &dir.path, "err", 16, 16, u32::MAX, 0, 0, 0, true);
+        assert!(overflow_offset.is_err());
+        assert!(!dir.path.exists());
+    }
+}

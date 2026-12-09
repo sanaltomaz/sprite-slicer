@@ -1,0 +1,66 @@
+mod slicer;
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceConfig {
+    pub image_path: String,
+    pub output_dir: String,
+    pub prefix: String,
+    pub tile_w: u32,
+    pub tile_h: u32,
+    pub offset_x: u32,
+    pub offset_y: u32,
+    pub spacing_x: u32,
+    pub spacing_y: u32,
+    pub skip_empty: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceResult {
+    pub exported_count: u32,
+    pub skipped_count: u32,
+    pub output_dir: String,
+}
+
+#[tauri::command]
+async fn slice_spritesheet(config: SliceConfig) -> Result<SliceResult, String> {
+    let output_dir_display = config.output_dir.clone();
+
+    let (exported_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || {
+        slicer::slice_spritesheet_file(
+            &PathBuf::from(&config.image_path),
+            &PathBuf::from(&config.output_dir),
+            &config.prefix,
+            config.tile_w,
+            config.tile_h,
+            config.offset_x,
+            config.offset_y,
+            config.spacing_x,
+            config.spacing_y,
+            config.skip_empty,
+        )
+    })
+    .await
+    .map_err(|err| format!("Slicing task failed: {err}"))??;
+
+    Ok(SliceResult {
+        exported_count,
+        skipped_count,
+        output_dir: output_dir_display,
+    })
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![slice_spritesheet])
+        .run(tauri::generate_context!())
+        .unwrap_or_else(|err| {
+            eprintln!("Fatal error while running sprite-slicer: {err}");
+        });
+}
