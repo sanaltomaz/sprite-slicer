@@ -26,7 +26,9 @@ Frontend (src/)
 
     canvas-preview.ts: Manages viewport state (zoom scale and pan offsets), draws the checkerboard transparency background, renders the source image at nearest-neighbor scale, and overlays the slicing grid in real time.
 
-    main.ts: Synchronizes UI inputs (Cell Size vs. Grid Count, offsets, spacing), handles native file/directory dialogs via @tauri-apps/plugin-dialog, and invokes slice_spritesheet.
+    main.ts: Synchronizes UI inputs (Cell Size vs. Grid Count, offsets, spacing), handles native file/directory dialogs via @tauri-apps/plugin-dialog, and delegates slicing via the typed IPC service.
+
+    ipc.ts: Typed frontend IPC service layer wrapping @tauri-apps/api/core invoke("slice_spritesheet", config) calls.
 
 Backend (src-tauri/src/)
 

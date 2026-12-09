@@ -14,7 +14,7 @@ Provide a fast, low-footprint native desktop utility to slice spritesheets into 
   - *Mode A (Cell Size):* User defines `tile_w` and `tile_h` in pixels (default: `64x64`).
   - *Mode B (Grid Count):* User defines `cols` and `rows`; tile dimensions are computed automatically.
   - *Modifiers:* `offset_x`, `offset_y`, `spacing_x`, and `spacing_y` in pixels (default: `0`).
-- **RF03 — Interactive Preview:** Render image over a checkerboard background using `Nearest-Neighbor` scaling (`imageSmoothingEnabled = false`), overlaid with real-time slice boundaries, zoom (`25%`–`400%` + Fit), and pan controls.
+- **RF03 — Interactive Preview:** Render image over a checkerboard background using `Nearest-Neighbor` scaling (`imageSmoothingEnabled = false`), overlaid with real-time slice boundaries, zoom (`10%`–`3200%` + Fit), and pan controls.
 - **RF04 — Empty Frame Filtering:** Optional toggle (enabled by default) to discard tiles where every pixel has `alpha == 0`.
 - **RF05 — Batch Export:** Export valid frames to a chosen directory using sequential naming: `{prefix}_{index:03d}.png`.
 
