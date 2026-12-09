@@ -37,7 +37,7 @@ Required format:
 - `fix` — Fix for a logic, rendering, or serialization bug.
 - `refactor` — Readability, modularization, or performance improvement without changing external contracts.
 - `test` — Adding or adjusting unit tests (`cargo test`).
-- `docs` — Updates to `README.md`, `CONTRIBUTING.md`, `docs/SPEC.md`, or `docs/ARCHITECTURE.md`.
+- `docs` — Updates to `README.md`, `CONTRIBUTING.md`, `docs/SPEC.md`, `docs/SDD_WORKFLOW.md`, `docs/ARCHITECTURE.md`, `docs/specs/`, or `docs/adr/`.
 - `chore` — Adjustments to `Cargo.toml`, `package.json`, `tauri.conf.json`, or `.gitignore`.
 
 ### Allowed Scopes (`<scope>`)
@@ -45,14 +45,16 @@ Required format:
 - `ipc` — Tauri commands, `SliceConfig`/`SliceResult` structs, and `capabilities/`.
 - `canvas` — HTML5 Canvas rendering, 1px grid, zoom, and pan (`src/canvas-preview.ts`).
 - `ui` — Control sidebar, inputs, events, and styles (`src/main.ts`, `src/styles.css`).
-- `docs` — Specification and architecture files (may be omitted when the type is already `docs`).
+- `spec` — Feature specifications in `docs/specs/` or `docs/SPEC.md`.
+- `adr` — Architecture Decision Records in `docs/adr/`.
+- `docs` — General documentation files (may be omitted when the type is already `docs`).
 
 ### Valid Examples
 - `feat(slicer): skip tiles where all pixels have alpha == 0`
 - `feat(canvas): add cursor-anchored zoom and middle-click pan`
 - `fix(ipc): align SliceConfig field names with camelCase`
 - `test(slicer): cover offset and spacing boundary cases`
-- `docs(architecture): document spawn_blocking execution flow`
+- `docs(adr): record path-based Tauri IPC decision`
 
 ---
 
@@ -63,8 +65,9 @@ Required format:
    - Separate pure backend changes (`slicer` / `ipc`) from frontend changes (`canvas` / `ui`) whenever possible to simplify code review and `git bisect`.
 
 2. **Mandatory Synchronization Rule (`Code + Docs`):**
-   - **IPC Boundary Changes:** Any addition, removal, or renaming of a field in `SliceConfig`, `SliceResult`, or a `#[tauri::command]` signature requires updating `docs/ARCHITECTURE.md` **in the same commit**.
-   - **Scope or Behavior Changes:** Any change to supported formats, exported filename patterns, or functional requirements requires updating `docs/SPEC.md` and `README.md` **in the same commit**.
+   - **IPC Boundary Changes:** Any addition, removal, or renaming of a field in `SliceConfig`, `SliceResult`, or a `#[tauri::command]` signature requires updating `docs/ARCHITECTURE.md` and recording an ADR in `docs/adr/` **in the same commit**.
+   - **Scope or Behavior Changes:** Any change to supported formats, exported filename patterns, or functional requirements requires updating `docs/SPEC.md` (or the relevant `docs/specs/` file) and `README.md` **in the same commit**.
+   - **Spec & ADR Status Sync:** When completing a feature from `docs/specs/` or introducing an ADR in `docs/adr/`, update the respective `README.md` index table in the same commit.
 
 3. **No Binary or Temporary Artifacts:**
    - Never commit `.png`/`.webp` images generated during manual tests, `src-tauri/target/`, `node_modules/`, or local IDE state files.
