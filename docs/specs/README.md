@@ -16,6 +16,7 @@ Use zero-padded sequential IDs in kebab-case:
 | [0001](0001-rust-slicer-engine.md) | Pure Rust Spritesheet Slicer Engine | `Approved` | `RF02`, `RF04`, `RF05` | [ADR-0003](../adr/0003-pure-rust-slicer-with-rgba8-alpha-filtering.md) |
 | [0002](0002-ipc-and-file-dialogs.md) | Path-Based IPC Contract & Native File Dialogs | `Approved` | `RF01`, `RF05`, `RNF01` | [ADR-0002](../adr/0002-path-based-tauri-ipc-contract.md) |
 | [0003](0003-canvas-grid-preview.md) | Interactive Canvas Grid Preview & UI Sync | `Approved` | `RF02`, `RF03`, `RF04`, `RNF02` | [ADR-0001](../adr/0001-adopt-spec-driven-design-and-adr-routine.md) |
+| [0004](0004-auto-detect-grid-dimensions.md) | Auto-Detect Spritesheet Grid Dimensions (Beta) | `Implemented` | Post-MVP (`RF02`, `RF03`) | [ADR-0002](../adr/0002-path-based-tauri-ipc-contract.md), [ADR-0003](../adr/0003-pure-rust-slicer-with-rgba8-alpha-filtering.md) |
 
 ## Creating a New Spec
 
