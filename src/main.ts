@@ -33,6 +33,8 @@ const inputCols = requireElement<HTMLInputElement>("input-cols");
 const inputRows = requireElement<HTMLInputElement>("input-rows");
 const inputOffsetX = requireElement<HTMLInputElement>("input-offset-x");
 const inputOffsetY = requireElement<HTMLInputElement>("input-offset-y");
+const inputMarginRight = requireElement<HTMLInputElement>("input-margin-right");
+const inputMarginBottom = requireElement<HTMLInputElement>("input-margin-bottom");
 const inputSpacingX = requireElement<HTMLInputElement>("input-spacing-x");
 const inputSpacingY = requireElement<HTMLInputElement>("input-spacing-y");
 const inputSkipEmpty = requireElement<HTMLInputElement>("input-skip-empty");
@@ -91,17 +93,16 @@ function syncFromSizeInputs(): void {
     const tileH = parsePositiveInt(inputTileH, 1);
     const offsetX = parseNonNegativeInt(inputOffsetX);
     const offsetY = parseNonNegativeInt(inputOffsetY);
+    const marginRight = parseNonNegativeInt(inputMarginRight);
+    const marginBottom = parseNonNegativeInt(inputMarginBottom);
     const spacingX = parseNonNegativeInt(inputSpacingX);
     const spacingY = parseNonNegativeInt(inputSpacingY);
 
-    const cols = Math.max(
-      1,
-      Math.floor((loadedImage.naturalWidth - offsetX + spacingX) / (tileW + spacingX))
-    );
-    const rows = Math.max(
-      1,
-      Math.floor((loadedImage.naturalHeight - offsetY + spacingY) / (tileH + spacingY))
-    );
+    const availW = Math.max(0, loadedImage.naturalWidth - offsetX - marginRight);
+    const availH = Math.max(0, loadedImage.naturalHeight - offsetY - marginBottom);
+
+    const cols = Math.max(1, Math.floor((availW + spacingX) / (tileW + spacingX)));
+    const rows = Math.max(1, Math.floor((availH + spacingY) / (tileH + spacingY)));
 
     inputCols.value = String(cols);
     inputRows.value = String(rows);
@@ -120,17 +121,16 @@ function syncFromCountInputs(): void {
     const rows = parsePositiveInt(inputRows, 1);
     const offsetX = parseNonNegativeInt(inputOffsetX);
     const offsetY = parseNonNegativeInt(inputOffsetY);
+    const marginRight = parseNonNegativeInt(inputMarginRight);
+    const marginBottom = parseNonNegativeInt(inputMarginBottom);
     const spacingX = parseNonNegativeInt(inputSpacingX);
     const spacingY = parseNonNegativeInt(inputSpacingY);
 
-    const tileW = Math.max(
-      1,
-      Math.floor((loadedImage.naturalWidth - offsetX - (cols - 1) * spacingX) / cols)
-    );
-    const tileH = Math.max(
-      1,
-      Math.floor((loadedImage.naturalHeight - offsetY - (rows - 1) * spacingY) / rows)
-    );
+    const availW = Math.max(0, loadedImage.naturalWidth - offsetX - marginRight);
+    const availH = Math.max(0, loadedImage.naturalHeight - offsetY - marginBottom);
+
+    const tileW = Math.max(1, Math.floor((availW - (cols - 1) * spacingX) / cols));
+    const tileH = Math.max(1, Math.floor((availH - (rows - 1) * spacingY) / rows));
 
     inputTileW.value = String(tileW);
     inputTileH.value = String(tileH);
@@ -145,6 +145,8 @@ function pushGridToPreview(): void {
     tileH: parsePositiveInt(inputTileH, 0),
     offsetX: parseNonNegativeInt(inputOffsetX),
     offsetY: parseNonNegativeInt(inputOffsetY),
+    marginRight: parseNonNegativeInt(inputMarginRight),
+    marginBottom: parseNonNegativeInt(inputMarginBottom),
     spacingX: parseNonNegativeInt(inputSpacingX),
     spacingY: parseNonNegativeInt(inputSpacingY),
     skipEmpty: inputSkipEmpty.checked,
@@ -235,6 +237,8 @@ btnAutoDetect.addEventListener("click", async () => {
     inputTileH.value = String(detected.tileH);
     inputOffsetX.value = String(detected.offsetX);
     inputOffsetY.value = String(detected.offsetY);
+    inputMarginRight.value = String(detected.marginRight);
+    inputMarginBottom.value = String(detected.marginBottom);
     inputSpacingX.value = String(detected.spacingX);
     inputSpacingY.value = String(detected.spacingY);
 
@@ -296,7 +300,14 @@ document.querySelectorAll<HTMLInputElement>('input[name="grid-mode"]').forEach((
   });
 });
 
-[inputOffsetX, inputOffsetY, inputSpacingX, inputSpacingY].forEach((el) => {
+[
+  inputOffsetX,
+  inputOffsetY,
+  inputMarginRight,
+  inputMarginBottom,
+  inputSpacingX,
+  inputSpacingY,
+].forEach((el) => {
   el.addEventListener("input", () => {
     if (gridMode === "size") {
       syncFromSizeInputs();
@@ -327,6 +338,8 @@ btnExport.addEventListener("click", async () => {
       tileH: parsePositiveInt(inputTileH, 0),
       offsetX: parseNonNegativeInt(inputOffsetX),
       offsetY: parseNonNegativeInt(inputOffsetY),
+      marginRight: parseNonNegativeInt(inputMarginRight),
+      marginBottom: parseNonNegativeInt(inputMarginBottom),
       spacingX: parseNonNegativeInt(inputSpacingX),
       spacingY: parseNonNegativeInt(inputSpacingY),
       skipEmpty: inputSkipEmpty.checked,

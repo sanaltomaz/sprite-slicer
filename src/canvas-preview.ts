@@ -3,6 +3,8 @@ export interface GridParams {
   tileH: number;
   offsetX: number;
   offsetY: number;
+  marginRight: number;
+  marginBottom: number;
   spacingX: number;
   spacingY: number;
   skipEmpty: boolean;
@@ -40,6 +42,8 @@ export class CanvasPreview {
     tileH: 64,
     offsetX: 0,
     offsetY: 0,
+    marginRight: 0,
+    marginBottom: 0,
     spacingX: 0,
     spacingY: 0,
     skipEmpty: true,
@@ -157,11 +161,13 @@ export class CanvasPreview {
 
     const imgW = this.image.naturalWidth;
     const imgH = this.image.naturalHeight;
+    const boundX = Math.max(0, imgW - Math.max(0, this.grid.marginRight));
+    const boundY = Math.max(0, imgH - Math.max(0, this.grid.marginBottom));
     const stepX = this.grid.tileW + Math.max(0, this.grid.spacingX);
     const stepY = this.grid.tileH + Math.max(0, this.grid.spacingY);
 
-    for (let y = this.grid.offsetY; y + this.grid.tileH <= imgH; y += stepY) {
-      for (let x = this.grid.offsetX; x + this.grid.tileW <= imgW; x += stepX) {
+    for (let y = this.grid.offsetY; y + this.grid.tileH <= boundY; y += stepY) {
+      for (let x = this.grid.offsetX; x + this.grid.tileW <= boundX; x += stepX) {
         const isEmpty = this.isCellTransparent(x, y, this.grid.tileW, this.grid.tileH);
         this.cachedCells.push({
           x,

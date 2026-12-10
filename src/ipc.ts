@@ -8,6 +8,8 @@ export interface SliceConfig {
   tileH: number;
   offsetX: number;
   offsetY: number;
+  marginRight: number;
+  marginBottom: number;
   spacingX: number;
   spacingY: number;
   skipEmpty: boolean;
@@ -24,6 +26,8 @@ export interface DetectedGrid {
   tileH: number;
   offsetX: number;
   offsetY: number;
+  marginRight: number;
+  marginBottom: number;
   spacingX: number;
   spacingY: number;
   method: "alpha-projection" | "divisor-fallback" | string;
