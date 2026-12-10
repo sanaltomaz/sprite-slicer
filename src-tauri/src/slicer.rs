@@ -1,6 +1,16 @@
 use image::{imageops, GenericImageView, ImageFormat, RgbaImage};
 use std::path::Path;
 
+/// Explicit pixel rectangle to export from a spritesheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceRegion {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
 /// Validates slicing parameters and slices an in-memory RGBA8 image into PNG frames.
 ///
 /// Returns `(exported_count, skipped_count)` on success.
@@ -60,20 +70,20 @@ pub fn slice_rgba_image(
     while matches!(y.checked_add(tile_h), Some(end_y) if end_y <= bound_y) {
         let mut x = offset_x;
         while matches!(x.checked_add(tile_w), Some(end_x) if end_x <= bound_x) {
-            let sub = imageops::crop_imm(rgba, x, y, tile_w, tile_h);
-
-            if skip_empty && sub.pixels().all(|(_, _, pixel)| pixel[3] == 0) {
-                skipped_count = skipped_count.saturating_add(1);
-            } else {
-                let filename = format!("{trimmed_prefix}_{exported_count:03}.png");
-                let out_path = output_dir.join(filename);
-                sub.to_image()
-                    .save_with_format(&out_path, ImageFormat::Png)
-                    .map_err(|err| {
-                        format!("Failed to write frame '{}': {err}", out_path.display())
-                    })?;
-                exported_count = exported_count.saturating_add(1);
-            }
+            export_region_frame(
+                rgba,
+                SliceRegion {
+                    x,
+                    y,
+                    w: tile_w,
+                    h: tile_h,
+                },
+                output_dir,
+                trimmed_prefix,
+                skip_empty,
+                &mut exported_count,
+                &mut skipped_count,
+            )?;
 
             match step_x.and_then(|step| x.checked_add(step)) {
                 Some(next_x) => x = next_x,
@@ -88,6 +98,111 @@ pub fn slice_rgba_image(
     }
 
     Ok((exported_count, skipped_count))
+}
+
+fn export_region_frame(
+    rgba: &RgbaImage,
+    region: SliceRegion,
+    output_dir: &Path,
+    trimmed_prefix: &str,
+    skip_empty: bool,
+    exported_count: &mut u32,
+    skipped_count: &mut u32,
+) -> Result<(), String> {
+    let sub = imageops::crop_imm(rgba, region.x, region.y, region.w, region.h);
+
+    if skip_empty && sub.pixels().all(|(_, _, pixel)| pixel[3] == 0) {
+        *skipped_count = skipped_count.saturating_add(1);
+    } else {
+        let filename = format!("{trimmed_prefix}_{:03}.png", *exported_count);
+        let out_path = output_dir.join(filename);
+        sub.to_image()
+            .save_with_format(&out_path, ImageFormat::Png)
+            .map_err(|err| format!("Failed to write frame '{}': {err}", out_path.display()))?;
+        *exported_count = exported_count.saturating_add(1);
+    }
+
+    Ok(())
+}
+
+/// Validates and slices explicit regions (potentially of mixed sizes) from an in-memory RGBA8 image.
+pub fn slice_rgba_regions(
+    rgba: &RgbaImage,
+    output_dir: &Path,
+    prefix: &str,
+    regions: &[SliceRegion],
+    skip_empty: bool,
+) -> Result<(u32, u32), String> {
+    if regions.is_empty() {
+        return Err("No regions selected for export.".to_string());
+    }
+
+    let trimmed_prefix = prefix.trim();
+    if trimmed_prefix.is_empty() {
+        return Err("Export prefix must not be empty.".to_string());
+    }
+
+    let (img_w, img_h) = rgba.dimensions();
+    for region in regions {
+        if region.w == 0 || region.h == 0 {
+            return Err("Selected region width and height must be greater than zero.".to_string());
+        }
+        let fits_x = matches!(region.x.checked_add(region.w), Some(end_x) if end_x <= img_w);
+        let fits_y = matches!(region.y.checked_add(region.h), Some(end_y) if end_y <= img_h);
+        if !fits_x || !fits_y {
+            return Err("Selected region exceeds source image bounds.".to_string());
+        }
+    }
+
+    std::fs::create_dir_all(output_dir).map_err(|err| {
+        format!(
+            "Failed to create output directory '{}': {err}",
+            output_dir.display()
+        )
+    })?;
+
+    let mut exported_count: u32 = 0;
+    let mut skipped_count: u32 = 0;
+
+    for &region in regions {
+        export_region_frame(
+            rgba,
+            region,
+            output_dir,
+            trimmed_prefix,
+            skip_empty,
+            &mut exported_count,
+            &mut skipped_count,
+        )?;
+    }
+
+    Ok((exported_count, skipped_count))
+}
+
+/// Loads an image file from disk and slices explicit regions into sequential PNG frames.
+pub fn slice_spritesheet_regions(
+    image_path: &Path,
+    output_dir: &Path,
+    prefix: &str,
+    regions: &[SliceRegion],
+    skip_empty: bool,
+) -> Result<(u32, u32), String> {
+    if regions.is_empty() {
+        return Err("No regions selected for export.".to_string());
+    }
+    if prefix.trim().is_empty() {
+        return Err("Export prefix must not be empty.".to_string());
+    }
+
+    let dynamic_image = image::open(image_path).map_err(|err| {
+        format!(
+            "Failed to open spritesheet '{}': {err}",
+            image_path.display()
+        )
+    })?;
+    let rgba = dynamic_image.to_rgba8();
+
+    slice_rgba_regions(&rgba, output_dir, prefix, regions, skip_empty)
 }
 
 /// Loads an image file from disk, normalizes it to RGBA8, and slices it into PNG frames.
@@ -291,6 +406,77 @@ mod tests {
         let overflow_offset =
             slice_rgba_image(&rgba, &dir.path, "err", 16, 16, u32::MAX, 0, 0, 0, 0, 0, true);
         assert!(overflow_offset.is_err());
+        assert!(!dir.path.exists());
+    }
+
+    #[test]
+    fn test_slice_mixed_size_regions_and_skip_empty() {
+        let dir = TempTestDir::new("mixed_regions");
+        let mut rgba = RgbaImage::from_pixel(128, 64, Rgba([0, 0, 0, 0]));
+        // Region 0: 16x16 at (0, 0)
+        rgba.put_pixel(4, 4, Rgba([255, 50, 50, 255]));
+        // Region 1: 32x16 at (32, 0) -> left transparent to test skip_empty
+        // Region 2: 64x32 at (0, 32)
+        rgba.put_pixel(10, 40, Rgba([50, 200, 100, 255]));
+
+        let regions = vec![
+            SliceRegion {
+                x: 0,
+                y: 0,
+                w: 16,
+                h: 16,
+            },
+            SliceRegion {
+                x: 32,
+                y: 0,
+                w: 32,
+                h: 16,
+            },
+            SliceRegion {
+                x: 0,
+                y: 32,
+                w: 64,
+                h: 32,
+            },
+        ];
+
+        let (exported, skipped) =
+            slice_rgba_regions(&rgba, &dir.path, "mix", &regions, true).expect("should succeed");
+        assert_eq!(exported, 2);
+        assert_eq!(skipped, 1);
+
+        let frame_0 = image::open(dir.path.join("mix_000.png"))
+            .expect("frame 0 should open")
+            .to_rgba8();
+        let frame_1 = image::open(dir.path.join("mix_001.png"))
+            .expect("frame 1 should open")
+            .to_rgba8();
+        assert_eq!(frame_0.dimensions(), (16, 16));
+        assert_eq!(frame_1.dimensions(), (64, 32));
+    }
+
+    #[test]
+    fn test_slice_regions_error_edge_cases() {
+        let dir = TempTestDir::new("regions_errors");
+        let rgba = RgbaImage::from_pixel(64, 64, Rgba([255, 255, 255, 255]));
+
+        let empty_err = slice_rgba_regions(&rgba, &dir.path, "mix", &[], true);
+        assert!(empty_err.is_err());
+        assert!(!dir.path.exists());
+
+        let oob_err = slice_rgba_regions(
+            &rgba,
+            &dir.path,
+            "mix",
+            &[SliceRegion {
+                x: 48,
+                y: 0,
+                w: 32,
+                h: 16,
+            }],
+            true,
+        );
+        assert!(oob_err.is_err());
         assert!(!dir.path.exists());
     }
 }

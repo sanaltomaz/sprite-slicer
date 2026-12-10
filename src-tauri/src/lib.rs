@@ -21,6 +21,8 @@ pub struct SliceConfig {
     pub spacing_x: u32,
     pub spacing_y: u32,
     pub skip_empty: bool,
+    #[serde(default)]
+    pub regions: Option<Vec<slicer::SliceRegion>>,
 }
 
 #[derive(Serialize)]
@@ -36,20 +38,32 @@ async fn slice_spritesheet(config: SliceConfig) -> Result<SliceResult, String> {
     let output_dir_display = config.output_dir.clone();
 
     let (exported_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || {
-        slicer::slice_spritesheet_file(
-            &PathBuf::from(&config.image_path),
-            &PathBuf::from(&config.output_dir),
-            &config.prefix,
-            config.tile_w,
-            config.tile_h,
-            config.offset_x,
-            config.offset_y,
-            config.margin_right,
-            config.margin_bottom,
-            config.spacing_x,
-            config.spacing_y,
-            config.skip_empty,
-        )
+        let image_path = PathBuf::from(&config.image_path);
+        let output_dir = PathBuf::from(&config.output_dir);
+
+        match config.regions {
+            Some(regions) => slicer::slice_spritesheet_regions(
+                &image_path,
+                &output_dir,
+                &config.prefix,
+                &regions,
+                config.skip_empty,
+            ),
+            None => slicer::slice_spritesheet_file(
+                &image_path,
+                &output_dir,
+                &config.prefix,
+                config.tile_w,
+                config.tile_h,
+                config.offset_x,
+                config.offset_y,
+                config.margin_right,
+                config.margin_bottom,
+                config.spacing_x,
+                config.spacing_y,
+                config.skip_empty,
+            ),
+        }
     })
     .await
     .map_err(|err| format!("Slicing task failed: {err}"))??;
