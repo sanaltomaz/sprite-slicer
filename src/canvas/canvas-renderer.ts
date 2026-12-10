@@ -54,10 +54,10 @@ function drawCheckerboard(
   ctx.rect(x, y, w, h);
   ctx.clip();
 
-  ctx.fillStyle = "#18181b";
+  ctx.fillStyle = "#191625";
   ctx.fillRect(x, y, w, h);
 
-  ctx.fillStyle = "#222226";
+  ctx.fillStyle = "#231f33";
   const cols = Math.ceil(w / CHECKER_SIZE_PX);
   const rows = Math.ceil(h / CHECKER_SIZE_PX);
   for (let row = 0; row < rows; row += 1) {
@@ -121,7 +121,7 @@ function drawSelectedRegions(
 
   ctx.save();
   ctx.lineWidth = 1;
-  ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.font = '400 14px "DotGothic16", ui-monospace, monospace';
   ctx.textBaseline = "top";
 
   regions.forEach((region, index) => {
@@ -139,11 +139,11 @@ function drawSelectedRegions(
     ctx.strokeStyle = isActive ? "#fbbf24" : "rgba(74, 222, 128, 0.95)";
     ctx.strokeRect(x1, y1, rectW, rectH);
 
-    if (rectW >= 20 && rectH >= 14) {
+    if (rectW >= 22 && rectH >= 18) {
       const label = isActive ? `${index} (${region.w}×${region.h})` : String(index);
       const textW = ctx.measureText(label).width;
       ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
-      ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 13);
+      ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 17);
       ctx.fillStyle = isActive ? "#fde68a" : "#86efac";
       ctx.fillText(label, x1 + 4, y1 + 2);
     }
@@ -174,7 +174,7 @@ function drawSelectedRegions(
     const sizeLabel = `${draft.w}×${draft.h}`;
     const textW = ctx.measureText(sizeLabel).width;
     ctx.fillStyle = "rgba(9, 9, 11, 0.85)";
-    ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 13);
+    ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 17);
     ctx.fillStyle = "#bae6fd";
     ctx.fillText(sizeLabel, x1 + 4, y1 + 2);
   }
