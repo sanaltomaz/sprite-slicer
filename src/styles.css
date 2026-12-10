@@ -46,6 +46,21 @@ body {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.tool-bar {
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: #141418;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tool-segmented {
+  width: 260px;
+}
+
 .top-bar-left,
 .top-bar-right {
   display: flex;
@@ -130,6 +145,22 @@ body {
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
+}
+
+.segmented-control-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.selection-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.selection-count {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
 }
 
 .segmented-option {

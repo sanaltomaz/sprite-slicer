@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { CanvasPreview } from "./canvas-preview";
+import { CanvasPreview, type ToolMode } from "./canvas-preview";
 import { detectGrid, sliceSpritesheet, toAssetUrl } from "./ipc";
 
 type GridMode = "size" | "count";
@@ -18,11 +18,13 @@ function requireElement<T extends HTMLElement>(id: string): T {
 const btnOpenImage = requireElement<HTMLButtonElement>("btn-open-image");
 const btnAutoDetect = requireElement<HTMLButtonElement>("btn-auto-detect");
 const btnZoomFit = requireElement<HTMLButtonElement>("btn-zoom-fit");
+const btnClearSelection = requireElement<HTMLButtonElement>("btn-clear-selection");
 const btnChooseOutput = requireElement<HTMLButtonElement>("btn-choose-output");
 const btnExport = requireElement<HTMLButtonElement>("btn-export");
 
 const imageMeta = requireElement<HTMLSpanElement>("image-meta");
 const zoomIndicator = requireElement<HTMLSpanElement>("zoom-indicator");
+const selectionCount = requireElement<HTMLSpanElement>("selection-count");
 const statusMessage = requireElement<HTMLParagraphElement>("status-message");
 const emptyState = requireElement<HTMLDivElement>("empty-state");
 const dropOverlay = requireElement<HTMLDivElement>("drop-overlay");
@@ -50,9 +52,18 @@ let loadedImage: HTMLImageElement | null = null;
 let gridMode: GridMode = "size";
 let isSyncing = false;
 
-const preview = new CanvasPreview(previewCanvas, viewportContainer, (zoom) => {
-  zoomIndicator.textContent = `${Math.round(zoom * 100)}%`;
-});
+const preview = new CanvasPreview(
+  previewCanvas,
+  viewportContainer,
+  (zoom) => {
+    zoomIndicator.textContent = `${Math.round(zoom * 100)}%`;
+  },
+  (regions) => {
+    selectionCount.textContent =
+      regions.length > 0 ? `${regions.length} selected` : "Full grid (no custom selection)";
+    btnClearSelection.disabled = regions.length === 0;
+  }
+);
 
 function parsePositiveInt(input: HTMLInputElement, fallback: number): number {
   const parsed = Number.parseInt(input.value, 10);
@@ -300,6 +311,18 @@ document.querySelectorAll<HTMLInputElement>('input[name="grid-mode"]').forEach((
   });
 });
 
+document.querySelectorAll<HTMLInputElement>('input[name="tool-mode"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    if (radio.checked) {
+      preview.setToolMode(radio.value as ToolMode);
+    }
+  });
+});
+
+btnClearSelection.addEventListener("click", () => {
+  preview.clearSelection();
+});
+
 [
   inputOffsetX,
   inputOffsetY,
@@ -330,6 +353,7 @@ btnExport.addEventListener("click", async () => {
   setStatus("Slicing spritesheet...");
 
   try {
+    const selectedRegions = preview.getSelectedRegions();
     const result = await sliceSpritesheet({
       imagePath: currentImagePath,
       outputDir: currentOutputDir,
@@ -343,6 +367,7 @@ btnExport.addEventListener("click", async () => {
       spacingX: parseNonNegativeInt(inputSpacingX),
       spacingY: parseNonNegativeInt(inputSpacingY),
       skipEmpty: inputSkipEmpty.checked,
+      regions: selectedRegions.length > 0 ? selectedRegions : undefined,
     });
 
     setStatus(

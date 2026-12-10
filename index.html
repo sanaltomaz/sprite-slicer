@@ -24,6 +24,27 @@
         </div>
       </header>
 
+      <div class="tool-bar" role="toolbar" aria-label="Canvas selection tools">
+        <div class="segmented-control segmented-control-3 tool-segmented" role="radiogroup" aria-label="Tool Mode">
+          <label class="segmented-option">
+            <input type="radio" name="tool-mode" value="pan" checked />
+            <span>Pan</span>
+          </label>
+          <label class="segmented-option">
+            <input type="radio" name="tool-mode" value="select" />
+            <span>Select (+)</span>
+          </label>
+          <label class="segmented-option">
+            <input type="radio" name="tool-mode" value="erase" />
+            <span>Erase (-)</span>
+          </label>
+        </div>
+        <button id="btn-clear-selection" type="button" class="btn btn-secondary btn-xs" disabled>
+          Clear Selection
+        </button>
+        <span id="selection-count" class="selection-count">Full grid (no custom selection)</span>
+      </div>
+
       <div class="workspace">
         <aside class="sidebar">
           <section class="panel-group">

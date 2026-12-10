@@ -1,5 +1,12 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
+export interface SliceRegion {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface SliceConfig {
   imagePath: string;
   outputDir: string;
@@ -13,6 +20,7 @@ export interface SliceConfig {
   spacingX: number;
   spacingY: number;
   skipEmpty: boolean;
+  regions?: SliceRegion[];
 }
 
 export interface SliceResult {

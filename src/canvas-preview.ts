@@ -1,3 +1,7 @@
+import type { SliceRegion } from "./ipc";
+
+export type ToolMode = "pan" | "select" | "erase";
+
 export interface GridParams {
   tileW: number;
   tileH: number;
@@ -28,14 +32,17 @@ export class CanvasPreview {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly container: HTMLElement;
   private readonly onZoomChange?: (zoom: number) => void;
+  private readonly onSelectionChange?: (regions: SliceRegion[]) => void;
 
   private image: HTMLImageElement | null = null;
   private imageData: ImageData | null = null;
   private cachedCells: CellRect[] = [];
+  private selectedRegions: SliceRegion[] = [];
 
   private zoom = 1;
   private panX = 0;
   private panY = 0;
+  private toolMode: ToolMode = "pan";
 
   private grid: GridParams = {
     tileW: 64,
@@ -51,6 +58,9 @@ export class CanvasPreview {
 
   private rafId: number | null = null;
   private isPanning = false;
+  private isBrushing = false;
+  private dragSelectionStart: { x: number; y: number } | null = null;
+  private dragSelectionEnd: { x: number; y: number } | null = null;
   private isSpacePressed = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -59,7 +69,8 @@ export class CanvasPreview {
   constructor(
     canvas: HTMLCanvasElement,
     container: HTMLElement,
-    onZoomChange?: (zoom: number) => void
+    onZoomChange?: (zoom: number) => void,
+    onSelectionChange?: (regions: SliceRegion[]) => void
   ) {
     const context = canvas.getContext("2d");
     if (!context) {
@@ -70,6 +81,7 @@ export class CanvasPreview {
     this.ctx = context;
     this.container = container;
     this.onZoomChange = onZoomChange;
+    this.onSelectionChange = onSelectionChange;
 
     this.resizeObserver = new ResizeObserver(() => {
       this.syncCanvasSize();
@@ -78,11 +90,14 @@ export class CanvasPreview {
     this.resizeObserver.observe(this.container);
     this.syncCanvasSize();
     this.bindEvents();
+    this.updateCursor();
   }
 
   public setImage(image: HTMLImageElement | null): void {
     this.image = image;
     this.imageData = image ? this.extractImageData(image) : null;
+    this.selectedRegions = [];
+    this.onSelectionChange?.([]);
     this.recomputeCachedCells();
 
     if (image) {
@@ -95,6 +110,41 @@ export class CanvasPreview {
   public setGrid(params: GridParams): void {
     this.grid = { ...params };
     this.recomputeCachedCells();
+    this.scheduleRender();
+  }
+
+  public setToolMode(mode: ToolMode): void {
+    this.toolMode = mode;
+    this.updateCursor();
+  }
+
+  public getSelectedRegions(): SliceRegion[] {
+    return this.selectedRegions.map((region) => ({ ...region }));
+  }
+
+  public selectAllVisibleCells(): void {
+    let changed = false;
+    for (const cell of this.cachedCells) {
+      if (this.grid.skipEmpty && cell.isEmpty) {
+        continue;
+      }
+      if (!this.hasSelectedRegion(cell.x, cell.y, cell.w, cell.h)) {
+        this.selectedRegions.push({ x: cell.x, y: cell.y, w: cell.w, h: cell.h });
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.onSelectionChange?.(this.getSelectedRegions());
+      this.scheduleRender();
+    }
+  }
+
+  public clearSelection(): void {
+    if (this.selectedRegions.length === 0) {
+      return;
+    }
+    this.selectedRegions = [];
+    this.onSelectionChange?.([]);
     this.scheduleRender();
   }
 
@@ -230,6 +280,7 @@ export class CanvasPreview {
     ctx.restore();
 
     this.drawGridOverlay();
+    this.drawSelectedRegions();
   }
 
   private drawCheckerboard(x: number, y: number, w: number, h: number): void {
@@ -291,6 +342,129 @@ export class CanvasPreview {
     ctx.restore();
   }
 
+  private drawSelectedRegions(): void {
+    if (this.selectedRegions.length === 0 && !this.dragSelectionStart) {
+      return;
+    }
+
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textBaseline = "top";
+
+    this.selectedRegions.forEach((region, index) => {
+      const x1 = Math.floor(this.panX + region.x * this.zoom) + 0.5;
+      const y1 = Math.floor(this.panY + region.y * this.zoom) + 0.5;
+      const x2 = Math.floor(this.panX + (region.x + region.w) * this.zoom) + 0.5;
+      const y2 = Math.floor(this.panY + (region.y + region.h) * this.zoom) + 0.5;
+      const rectW = x2 - x1;
+      const rectH = y2 - y1;
+
+      ctx.fillStyle = "rgba(34, 197, 94, 0.24)";
+      ctx.fillRect(x1, y1, rectW, rectH);
+
+      ctx.strokeStyle = "rgba(74, 222, 128, 0.95)";
+      ctx.strokeRect(x1, y1, rectW, rectH);
+
+      if (rectW >= 20 && rectH >= 14) {
+        const label = String(index);
+        const textW = ctx.measureText(label).width;
+        ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
+        ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 13);
+        ctx.fillStyle = "#86efac";
+        ctx.fillText(label, x1 + 4, y1 + 2);
+      }
+    });
+
+    const draft = this.computeDraftRegion();
+    if (draft) {
+      const x1 = Math.floor(this.panX + draft.x * this.zoom) + 0.5;
+      const y1 = Math.floor(this.panY + draft.y * this.zoom) + 0.5;
+      const x2 = Math.floor(this.panX + (draft.x + draft.w) * this.zoom) + 0.5;
+      const y2 = Math.floor(this.panY + (draft.y + draft.h) * this.zoom) + 0.5;
+      const rectW = x2 - x1;
+      const rectH = y2 - y1;
+
+      ctx.fillStyle = "rgba(56, 189, 248, 0.2)";
+      ctx.fillRect(x1, y1, rectW, rectH);
+
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeRect(x1, y1, rectW, rectH);
+      ctx.setLineDash([]);
+
+      const sizeLabel = `${draft.w}×${draft.h}`;
+      const textW = ctx.measureText(sizeLabel).width;
+      ctx.fillStyle = "rgba(9, 9, 11, 0.85)";
+      ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 13);
+      ctx.fillStyle = "#bae6fd";
+      ctx.fillText(sizeLabel, x1 + 4, y1 + 2);
+    }
+
+    ctx.restore();
+  }
+
+  private hasSelectedRegion(x: number, y: number, w: number, h: number): boolean {
+    return this.selectedRegions.some((r) => r.x === x && r.y === y && r.w === w && r.h === h);
+  }
+
+  private clientToClampedImagePixel(clientX: number, clientY: number): { x: number; y: number } {
+    if (!this.image) {
+      return { x: 0, y: 0 };
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const rawX = Math.round((clientX - rect.left - this.panX) / this.zoom);
+    const rawY = Math.round((clientY - rect.top - this.panY) / this.zoom);
+    return {
+      x: Math.max(0, Math.min(this.image.naturalWidth, rawX)),
+      y: Math.max(0, Math.min(this.image.naturalHeight, rawY)),
+    };
+  }
+
+  private computeDraftRegion(): SliceRegion | null {
+    if (!this.dragSelectionStart || !this.dragSelectionEnd) {
+      return null;
+    }
+    const x = Math.min(this.dragSelectionStart.x, this.dragSelectionEnd.x);
+    const y = Math.min(this.dragSelectionStart.y, this.dragSelectionEnd.y);
+    const w = Math.abs(this.dragSelectionEnd.x - this.dragSelectionStart.x);
+    const h = Math.abs(this.dragSelectionEnd.y - this.dragSelectionStart.y);
+    if (w <= 0 || h <= 0) {
+      return null;
+    }
+    return { x, y, w, h };
+  }
+
+  private eraseAtClientPoint(clientX: number, clientY: number): void {
+    if (!this.image) {
+      return;
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    const imgX = (clientX - rect.left - this.panX) / this.zoom;
+    const imgY = (clientY - rect.top - this.panY) / this.zoom;
+
+    const prevLen = this.selectedRegions.length;
+    this.selectedRegions = this.selectedRegions.filter(
+      (r) => !(imgX >= r.x && imgX < r.x + r.w && imgY >= r.y && imgY < r.y + r.h)
+    );
+    if (this.selectedRegions.length !== prevLen) {
+      this.onSelectionChange?.(this.getSelectedRegions());
+      this.scheduleRender();
+    }
+  }
+
+  private updateCursor(): void {
+    if (this.isPanning) {
+      this.canvas.style.cursor = "grabbing";
+    } else if (this.isSpacePressed || this.toolMode === "pan") {
+      this.canvas.style.cursor = "grab";
+    } else {
+      this.canvas.style.cursor = "crosshair";
+    }
+  }
+
   private zoomAroundPoint(nextZoom: number, cursorX: number, cursorY: number): void {
     const ratio = nextZoom / this.zoom;
     this.panX = cursorX - (cursorX - this.panX) * ratio;
@@ -321,54 +495,90 @@ export class CanvasPreview {
 
     this.canvas.addEventListener("mousedown", (event) => {
       const isMiddleClick = event.button === 1;
-      const isSpaceDrag = event.button === 0 && this.isSpacePressed;
-      if (!isMiddleClick && !isSpaceDrag) {
+      const isLeftClick = event.button === 0;
+      const shouldPan = isMiddleClick || (isLeftClick && (this.isSpacePressed || this.toolMode === "pan"));
+
+      if (shouldPan) {
+        event.preventDefault();
+        this.isPanning = true;
+        this.lastPointerX = event.clientX;
+        this.lastPointerY = event.clientY;
+        this.updateCursor();
         return;
       }
-      event.preventDefault();
-      this.isPanning = true;
-      this.lastPointerX = event.clientX;
-      this.lastPointerY = event.clientY;
-      this.canvas.style.cursor = "grabbing";
+
+      if (isLeftClick && this.toolMode === "select" && this.image) {
+        event.preventDefault();
+        const pt = this.clientToClampedImagePixel(event.clientX, event.clientY);
+        this.dragSelectionStart = pt;
+        this.dragSelectionEnd = pt;
+        this.scheduleRender();
+        return;
+      }
+
+      if (isLeftClick && this.toolMode === "erase") {
+        event.preventDefault();
+        this.isBrushing = true;
+        this.eraseAtClientPoint(event.clientX, event.clientY);
+      }
     });
 
     window.addEventListener("mousemove", (event) => {
-      if (!this.isPanning) {
+      if (this.isPanning) {
+        const dx = event.clientX - this.lastPointerX;
+        const dy = event.clientY - this.lastPointerY;
+        this.lastPointerX = event.clientX;
+        this.lastPointerY = event.clientY;
+        this.panX += dx;
+        this.panY += dy;
+        this.scheduleRender();
         return;
       }
-      const dx = event.clientX - this.lastPointerX;
-      const dy = event.clientY - this.lastPointerY;
-      this.lastPointerX = event.clientX;
-      this.lastPointerY = event.clientY;
-      this.panX += dx;
-      this.panY += dy;
-      this.scheduleRender();
+
+      if (this.dragSelectionStart) {
+        this.dragSelectionEnd = this.clientToClampedImagePixel(event.clientX, event.clientY);
+        this.scheduleRender();
+        return;
+      }
+
+      if (this.isBrushing) {
+        this.eraseAtClientPoint(event.clientX, event.clientY);
+      }
     });
 
     window.addEventListener("mouseup", () => {
-      if (!this.isPanning) {
+      if (this.dragSelectionStart) {
+        const draft = this.computeDraftRegion();
+        this.dragSelectionStart = null;
+        this.dragSelectionEnd = null;
+        if (draft && !this.hasSelectedRegion(draft.x, draft.y, draft.w, draft.h)) {
+          this.selectedRegions.push(draft);
+          this.onSelectionChange?.(this.getSelectedRegions());
+        }
+        this.scheduleRender();
+        return;
+      }
+
+      if (!this.isPanning && !this.isBrushing) {
         return;
       }
       this.isPanning = false;
-      this.canvas.style.cursor = this.isSpacePressed ? "grab" : "default";
+      this.isBrushing = false;
+      this.updateCursor();
     });
 
     window.addEventListener("keydown", (event) => {
       if (event.code === "Space" && !this.isInputFocused()) {
         event.preventDefault();
         this.isSpacePressed = true;
-        if (!this.isPanning) {
-          this.canvas.style.cursor = "grab";
-        }
+        this.updateCursor();
       }
     });
 
     window.addEventListener("keyup", (event) => {
       if (event.code === "Space") {
         this.isSpacePressed = false;
-        if (!this.isPanning) {
-          this.canvas.style.cursor = "default";
-        }
+        this.updateCursor();
       }
     });
   }
