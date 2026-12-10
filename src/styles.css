@@ -96,6 +96,32 @@ body {
   color: var(--text-muted);
 }
 
+.panel-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-xs {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.badge-beta {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+}
+
 .segmented-control {
   display: grid;
   grid-template-columns: 1fr 1fr;

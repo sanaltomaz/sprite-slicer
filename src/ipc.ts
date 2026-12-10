@@ -19,8 +19,22 @@ export interface SliceResult {
   outputDir: string;
 }
 
+export interface DetectedGrid {
+  tileW: number;
+  tileH: number;
+  offsetX: number;
+  offsetY: number;
+  spacingX: number;
+  spacingY: number;
+  method: "alpha-projection" | "divisor-fallback" | string;
+}
+
 export async function sliceSpritesheet(config: SliceConfig): Promise<SliceResult> {
   return invoke<SliceResult>("slice_spritesheet", { config });
+}
+
+export async function detectGrid(imagePath: string): Promise<DetectedGrid> {
+  return invoke<DetectedGrid>("detect_grid", { imagePath });
 }
 
 export function toAssetUrl(filePath: string): string {

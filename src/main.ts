@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { CanvasPreview } from "./canvas-preview";
-import { sliceSpritesheet, toAssetUrl } from "./ipc";
+import { detectGrid, sliceSpritesheet, toAssetUrl } from "./ipc";
 
 type GridMode = "size" | "count";
 
@@ -16,6 +16,7 @@ function requireElement<T extends HTMLElement>(id: string): T {
 }
 
 const btnOpenImage = requireElement<HTMLButtonElement>("btn-open-image");
+const btnAutoDetect = requireElement<HTMLButtonElement>("btn-auto-detect");
 const btnZoomFit = requireElement<HTMLButtonElement>("btn-zoom-fit");
 const btnChooseOutput = requireElement<HTMLButtonElement>("btn-choose-output");
 const btnExport = requireElement<HTMLButtonElement>("btn-export");
@@ -174,6 +175,7 @@ function loadImageFromPath(filePath: string): void {
     }
 
     emptyState.classList.add("hidden");
+    btnAutoDetect.disabled = false;
     preview.setImage(img);
     if (gridMode === "size") {
       syncFromSizeInputs();
@@ -205,6 +207,46 @@ btnOpenImage.addEventListener("click", async () => {
   });
   if (typeof selected === "string") {
     loadImageFromPath(selected);
+  }
+});
+
+btnAutoDetect.addEventListener("click", async () => {
+  if (!currentImagePath) {
+    return;
+  }
+
+  btnAutoDetect.disabled = true;
+  setStatus("Detecting grid dimensions...");
+
+  try {
+    const detected = await detectGrid(currentImagePath);
+
+    if (gridMode !== "size") {
+      const sizeRadio = document.querySelector<HTMLInputElement>(
+        'input[name="grid-mode"][value="size"]'
+      );
+      if (sizeRadio) {
+        sizeRadio.checked = true;
+      }
+      updateGridModeUI("size");
+    }
+
+    inputTileW.value = String(detected.tileW);
+    inputTileH.value = String(detected.tileH);
+    inputOffsetX.value = String(detected.offsetX);
+    inputOffsetY.value = String(detected.offsetY);
+    inputSpacingX.value = String(detected.spacingX);
+    inputSpacingY.value = String(detected.spacingY);
+
+    syncFromSizeInputs();
+    pushGridToPreview();
+    setStatus(
+      `Auto-detected (Beta): ${detected.tileW}x${detected.tileH} px (${detected.method}). Verify grid before export.`
+    );
+  } catch (err) {
+    setStatus(String(err), true);
+  } finally {
+    btnAutoDetect.disabled = !currentImagePath;
   }
 });
 
