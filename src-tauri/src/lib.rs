@@ -1,3 +1,4 @@
+mod detector;
 mod slicer;
 
 use serde::{Deserialize, Serialize};
@@ -54,11 +55,20 @@ async fn slice_spritesheet(config: SliceConfig) -> Result<SliceResult, String> {
     })
 }
 
+#[tauri::command]
+async fn detect_grid(image_path: String) -> Result<detector::DetectedGrid, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        detector::detect_grid_file(&PathBuf::from(&image_path))
+    })
+    .await
+    .map_err(|err| format!("Grid detection task failed: {err}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![slice_spritesheet])
+        .invoke_handler(tauri::generate_handler![slice_spritesheet, detect_grid])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
             eprintln!("Fatal error while running sprite-slicer: {err}");
