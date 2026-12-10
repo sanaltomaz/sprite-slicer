@@ -21,27 +21,33 @@
 
     Pixel-Accurate Canvas Rendering: The preview canvas disables image smoothing (imageSmoothingEnabled = false) and applies a +0.5px coordinate offset when stroking 1px grid lines to prevent subpixel anti-aliasing.
 
-3. Module Responsibilities
-Frontend (src/)
+## 3. Module Responsibilities
 
-    canvas-preview.ts: Manages viewport state (zoom scale and pan offsets), draws the checkerboard transparency background, renders the source image at nearest-neighbor scale, and overlays the slicing grid in real time.
+### Frontend (`src/`)
 
-    main.ts: Synchronizes UI inputs (Cell Size vs. Grid Count, offsets, spacing), handles native file/directory dialogs via @tauri-apps/plugin-dialog, and delegates slicing via the typed IPC service.
+- `main.ts`: Clean application entrypoint (~21 lines) that resolves DOM references and wires `CanvasPreview`, `initRegionInspector`, and `initGridPanel`.
+- `dom.ts`: Typed DOM element registry (`getAppElements()`) and integer input parsing helpers (`parsePositiveInt`, `parseNonNegativeInt`).
+- `grid-math.ts`: Pure layout and geometry calculations (`computeColsAndRows`, `computeTileSizeFromCounts`, `computeGridCells`, `clampRegion`) shared by the UI and canvas.
+- `ipc.ts`: Typed frontend IPC service layer wrapping `@tauri-apps/api/core` `invoke("slice_spritesheet", config)` and `invoke("detect_grid", { imagePath })`.
+- `canvas/viewport.ts`: Camera state (`zoom`, `panX`, `panY`), `fitToScreen`, zoom-around-point, and screen ↔ image pixel coordinate transforms.
+- `canvas/region-editor.ts`: Freeform selection state (`SliceRegion[]`), active region tracking, 8-handle hit-testing, resize/move drag math, marquee draft, and point erase.
+- `canvas/canvas-renderer.ts`: Stateless 2D Canvas rendering (`renderScene`, checkerboard backdrop, crisp `+0.5px` grid overlay, region boxes, labels, and resize handles).
+- `canvas/canvas-preview.ts`: Facade coordinating `CanvasViewport`, `RegionEditor`, `renderScene`, `ResizeObserver`, `requestAnimationFrame`, and pointer/keyboard events.
+- `ui/region-inspector.ts`: Top toolbar tool-mode switching (`Pan` / `Select (+)` / `Erase (-)`), `Clear Selection`, and active region `X/Y/W/H` inspector sync.
+- `ui/grid-panel.ts`: Sidebar grid mode (`Cell Size` vs `Grid Count`), margins/spacing sync, `Auto-detect (Beta)` trigger, file/directory dialogs, drag-and-drop, and PNG export.
 
-    ipc.ts: Typed frontend IPC service layer wrapping @tauri-apps/api/core invoke("slice_spritesheet", config) calls.
+### Backend (`src-tauri/src/`)
 
-Backend (src-tauri/src/)
+- `slicer.rs`: Implements grid slicing (`slice_rgba_image`) and freeform region slicing (`slice_rgba_regions`), validates bounds (including `margin_right` / `margin_bottom`), filters `alpha == 0` tiles, and writes PNG frames.
+- `detector.rs`: Implements Beta grid dimension auto-detection (`detect_grid_file`, `detect_grid_rgba`) via alpha projection and divisor fallback.
+- `lib.rs`: Registers `tauri_plugin_dialog` and exposes `slice_spritesheet` and `detect_grid` commands to the frontend via `tauri::generate_handler!`.
+- `main.rs`: Desktop application entrypoint delegating execution to `lib::run()`.
 
-    slicer.rs: Implements the slicing loop, validates tile dimensions against image bounds, checks whether all pixels in a sub-image have alpha == 0, and writes valid tiles as PNG files.
+## 4. IPC Contract
 
-    lib.rs: Registers tauri_plugin_dialog and exposes slice_spritesheet to the frontend via tauri::generate_handler!.
+### Request Payload (`SliceConfig`)
 
-    main.rs: Desktop application entrypoint delegating execution to lib::run().
-
-4. IPC Contract
-Request Payload (SliceConfig)
-Rust
-
+```rust
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SliceConfig {
@@ -52,14 +58,18 @@ pub struct SliceConfig {
     pub tile_h: u32,
     pub offset_x: u32,
     pub offset_y: u32,
+    pub margin_right: u32,
+    pub margin_bottom: u32,
     pub spacing_x: u32,
     pub spacing_y: u32,
     pub skip_empty: bool,
+    pub regions: Option<Vec<SliceRegion>>,
 }
+```
 
-Response Payload (SliceResult)
-Rust
+### Response Payload (`SliceResult`)
 
+```rust
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SliceResult {
@@ -67,6 +77,25 @@ pub struct SliceResult {
     pub skipped_count: u32,
     pub output_dir: String,
 }
+```
+
+### Auto-Detect Payload (`DetectedGrid`)
+
+```rust
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedGrid {
+    pub tile_w: u32,
+    pub tile_h: u32,
+    pub offset_x: u32,
+    pub offset_y: u32,
+    pub margin_right: u32,
+    pub margin_bottom: u32,
+    pub spacing_x: u32,
+    pub spacing_y: u32,
+    pub method: String,
+}
+```
 
 5. Slicing Pipeline (slicer.rs)
 
