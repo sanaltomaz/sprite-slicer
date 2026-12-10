@@ -13,6 +13,8 @@ pub fn slice_rgba_image(
     tile_h: u32,
     offset_x: u32,
     offset_y: u32,
+    margin_right: u32,
+    margin_bottom: u32,
     spacing_x: u32,
     spacing_y: u32,
     skip_empty: bool,
@@ -27,11 +29,18 @@ pub fn slice_rgba_image(
     }
 
     let (img_w, img_h) = rgba.dimensions();
-    let first_x_fits = matches!(offset_x.checked_add(tile_w), Some(end_x) if end_x <= img_w);
-    let first_y_fits = matches!(offset_y.checked_add(tile_h), Some(end_y) if end_y <= img_h);
+    let bound_x = img_w.checked_sub(margin_right).ok_or_else(|| {
+        "Offset, margin, and tile dimensions exceed source image bounds.".to_string()
+    })?;
+    let bound_y = img_h.checked_sub(margin_bottom).ok_or_else(|| {
+        "Offset, margin, and tile dimensions exceed source image bounds.".to_string()
+    })?;
+
+    let first_x_fits = matches!(offset_x.checked_add(tile_w), Some(end_x) if end_x <= bound_x);
+    let first_y_fits = matches!(offset_y.checked_add(tile_h), Some(end_y) if end_y <= bound_y);
 
     if !first_x_fits || !first_y_fits {
-        return Err("Offset and tile dimensions exceed source image bounds.".to_string());
+        return Err("Offset, margin, and tile dimensions exceed source image bounds.".to_string());
     }
 
     std::fs::create_dir_all(output_dir).map_err(|err| {
@@ -48,9 +57,9 @@ pub fn slice_rgba_image(
     let mut skipped_count: u32 = 0;
 
     let mut y = offset_y;
-    while matches!(y.checked_add(tile_h), Some(end_y) if end_y <= img_h) {
+    while matches!(y.checked_add(tile_h), Some(end_y) if end_y <= bound_y) {
         let mut x = offset_x;
-        while matches!(x.checked_add(tile_w), Some(end_x) if end_x <= img_w) {
+        while matches!(x.checked_add(tile_w), Some(end_x) if end_x <= bound_x) {
             let sub = imageops::crop_imm(rgba, x, y, tile_w, tile_h);
 
             if skip_empty && sub.pixels().all(|(_, _, pixel)| pixel[3] == 0) {
@@ -91,6 +100,8 @@ pub fn slice_spritesheet_file(
     tile_h: u32,
     offset_x: u32,
     offset_y: u32,
+    margin_right: u32,
+    margin_bottom: u32,
     spacing_x: u32,
     spacing_y: u32,
     skip_empty: bool,
@@ -112,7 +123,17 @@ pub fn slice_spritesheet_file(
     let rgba = dynamic_image.to_rgba8();
 
     slice_rgba_image(
-        &rgba, output_dir, prefix, tile_w, tile_h, offset_x, offset_y, spacing_x, spacing_y,
+        &rgba,
+        output_dir,
+        prefix,
+        tile_w,
+        tile_h,
+        offset_x,
+        offset_y,
+        margin_right,
+        margin_bottom,
+        spacing_x,
+        spacing_y,
         skip_empty,
     )
 }
@@ -147,7 +168,7 @@ mod tests {
         let rgba = RgbaImage::from_pixel(128, 128, Rgba([255, 0, 0, 255]));
 
         let (exported, skipped) =
-            slice_rgba_image(&rgba, &dir.path, "hero", 64, 64, 0, 0, 0, 0, false)
+            slice_rgba_image(&rgba, &dir.path, "hero", 64, 64, 0, 0, 0, 0, 0, 0, false)
                 .expect("slicing should succeed");
 
         assert_eq!(exported, 4);
@@ -175,6 +196,8 @@ mod tests {
             0,
             0,
             0,
+            0,
+            0,
             true,
         )
         .expect("filtered slicing should succeed");
@@ -190,6 +213,8 @@ mod tests {
             "tile",
             64,
             64,
+            0,
+            0,
             0,
             0,
             0,
@@ -212,7 +237,7 @@ mod tests {
         rgba.put_pixel(12, 3, Rgba([50, 200, 255, 255]));
 
         let (exported, skipped) =
-            slice_rgba_image(&rgba, &dir.path, "cell", 8, 8, 2, 3, 2, 2, true)
+            slice_rgba_image(&rgba, &dir.path, "cell", 8, 8, 2, 3, 0, 0, 2, 2, true)
                 .expect("offset/spacing slicing should succeed");
 
         assert_eq!(exported, 2);
@@ -230,20 +255,41 @@ mod tests {
     }
 
     #[test]
+    fn test_right_and_bottom_margins_exclude_trailing_tiles() {
+        let dir = TempTestDir::new("right_bottom_margins");
+        // 128x128 sheet of 64x64 tiles, inset by 8px on right and bottom -> only 1x1 fits
+        let rgba = RgbaImage::from_pixel(128, 128, Rgba([255, 255, 255, 255]));
+
+        let (exported, skipped) =
+            slice_rgba_image(&rgba, &dir.path, "bounded", 64, 64, 0, 0, 8, 8, 0, 0, false)
+                .expect("bounded slicing should succeed");
+
+        assert_eq!(exported, 1);
+        assert_eq!(skipped, 0);
+        assert!(dir.path.join("bounded_000.png").exists());
+        assert!(!dir.path.join("bounded_001.png").exists());
+
+        let too_large_margin =
+            slice_rgba_image(&rgba, &dir.path, "err", 64, 64, 0, 0, 65, 0, 0, 0, false);
+        assert!(too_large_margin.is_err());
+    }
+
+    #[test]
     fn test_error_edge_cases() {
         let dir = TempTestDir::new("error_edge_cases");
         let rgba = RgbaImage::from_pixel(32, 32, Rgba([255, 255, 255, 255]));
 
-        let zero_tile = slice_rgba_image(&rgba, &dir.path, "err", 0, 16, 0, 0, 0, 0, true);
+        let zero_tile = slice_rgba_image(&rgba, &dir.path, "err", 0, 16, 0, 0, 0, 0, 0, 0, true);
         assert!(zero_tile.is_err());
         assert!(!dir.path.exists());
 
-        let out_of_bounds = slice_rgba_image(&rgba, &dir.path, "err", 16, 16, 40, 0, 0, 0, true);
+        let out_of_bounds =
+            slice_rgba_image(&rgba, &dir.path, "err", 16, 16, 40, 0, 0, 0, 0, 0, true);
         assert!(out_of_bounds.is_err());
         assert!(!dir.path.exists());
 
         let overflow_offset =
-            slice_rgba_image(&rgba, &dir.path, "err", 16, 16, u32::MAX, 0, 0, 0, true);
+            slice_rgba_image(&rgba, &dir.path, "err", 16, 16, u32::MAX, 0, 0, 0, 0, 0, true);
         assert!(overflow_offset.is_err());
         assert!(!dir.path.exists());
     }

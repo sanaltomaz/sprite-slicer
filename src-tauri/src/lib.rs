@@ -14,6 +14,10 @@ pub struct SliceConfig {
     pub tile_h: u32,
     pub offset_x: u32,
     pub offset_y: u32,
+    #[serde(default)]
+    pub margin_right: u32,
+    #[serde(default)]
+    pub margin_bottom: u32,
     pub spacing_x: u32,
     pub spacing_y: u32,
     pub skip_empty: bool,
@@ -40,6 +44,8 @@ async fn slice_spritesheet(config: SliceConfig) -> Result<SliceResult, String> {
             config.tile_h,
             config.offset_x,
             config.offset_y,
+            config.margin_right,
+            config.margin_bottom,
             config.spacing_x,
             config.spacing_y,
             config.skip_empty,

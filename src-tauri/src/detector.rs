@@ -10,6 +10,8 @@ pub struct DetectedGrid {
     pub tile_h: u32,
     pub offset_x: u32,
     pub offset_y: u32,
+    pub margin_right: u32,
+    pub margin_bottom: u32,
     pub spacing_x: u32,
     pub spacing_y: u32,
     pub method: String,
@@ -19,6 +21,7 @@ pub struct DetectedGrid {
 struct AxisResult {
     tile: u32,
     offset: u32,
+    margin_end: u32,
     spacing: u32,
     used_alpha_projection: bool,
 }
@@ -75,6 +78,8 @@ pub fn detect_grid_rgba(rgba: &RgbaImage) -> Result<DetectedGrid, String> {
         tile_h: y_axis.tile.max(1),
         offset_x: x_axis.offset,
         offset_y: y_axis.offset,
+        margin_right: x_axis.margin_end,
+        margin_bottom: y_axis.margin_end,
         spacing_x: x_axis.spacing,
         spacing_y: y_axis.spacing,
         method,
@@ -126,6 +131,7 @@ where
         return AxisResult {
             tile: axis_len,
             offset: 0,
+            margin_end: 0,
             spacing: 0,
             used_alpha_projection: false,
         };
@@ -133,6 +139,12 @@ where
 
     if runs.len() >= 2 {
         let offset = runs[0].0 as u32;
+        let last_end = runs
+            .last()
+            .map(|&(s, len)| (s + len) as u32)
+            .unwrap_or(axis_len);
+        let margin_end = axis_len.saturating_sub(last_end);
+
         let strides: Vec<u32> = runs
             .windows(2)
             .map(|w| (w[1].0 - w[0].0) as u32)
@@ -153,10 +165,13 @@ where
             (stride, 0)
         };
 
-        let clamped_tile = tile.min(axis_len.saturating_sub(offset)).max(1);
+        let clamped_tile = tile
+            .min(axis_len.saturating_sub(offset).saturating_sub(margin_end))
+            .max(1);
         return AxisResult {
             tile: clamped_tile,
             offset,
+            margin_end,
             spacing,
             used_alpha_projection: true,
         };
@@ -164,11 +179,13 @@ where
 
     // Single contiguous occupied run: either packed tileset or single padded sprite.
     if let Some(&(run_start, run_len)) = runs.first() {
-        let has_padding = run_start > 0 || (run_start + run_len) < axis_len as usize;
+        let run_end = run_start + run_len;
+        let has_padding = run_start > 0 || run_end < axis_len as usize;
         if has_padding && run_len > 0 {
             return AxisResult {
                 tile: run_len as u32,
                 offset: run_start as u32,
+                margin_end: axis_len.saturating_sub(run_end as u32),
                 spacing: 0,
                 used_alpha_projection: true,
             };
@@ -179,6 +196,7 @@ where
     AxisResult {
         tile,
         offset: 0,
+        margin_end: 0,
         spacing: 0,
         used_alpha_projection: false,
     }
@@ -370,9 +388,35 @@ mod tests {
         assert_eq!(detected.tile_h, 28);
         assert_eq!(detected.offset_x, 10);
         assert_eq!(detected.offset_y, 12);
+        assert_eq!(detected.margin_right, 30);
+        assert_eq!(detected.margin_bottom, 24);
         assert_eq!(detected.spacing_x, 0);
         assert_eq!(detected.spacing_y, 0);
         assert_eq!(detected.method, "alpha-projection");
+    }
+
+    #[test]
+    fn test_alpha_projection_with_all_four_margins() {
+        // 2x2 grid of 16x16 tiles, offset=(4, 6), spacing=(2, 4), margin_right=8, margin_bottom=10
+        // Width = 4 + 16 + 2 + 16 + 8 = 46, Height = 6 + 16 + 4 + 16 + 10 = 52
+        let mut img = RgbaImage::new(46, 52);
+        for row in 0..2 {
+            for col in 0..2 {
+                let x = 4 + col * 18;
+                let y = 6 + row * 20;
+                fill_rect(&mut img, x, y, 16, 16, Rgba([220, 180, 90, 255]));
+            }
+        }
+
+        let detected = detect_grid_rgba(&img).expect("detection should succeed");
+        assert_eq!(detected.tile_w, 16);
+        assert_eq!(detected.tile_h, 16);
+        assert_eq!(detected.offset_x, 4);
+        assert_eq!(detected.offset_y, 6);
+        assert_eq!(detected.margin_right, 8);
+        assert_eq!(detected.margin_bottom, 10);
+        assert_eq!(detected.spacing_x, 2);
+        assert_eq!(detected.spacing_y, 4);
     }
 
     #[test]
