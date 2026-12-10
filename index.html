@@ -24,27 +24,6 @@
         </div>
       </header>
 
-      <div class="tool-bar" role="toolbar" aria-label="Canvas selection tools">
-        <div class="segmented-control segmented-control-3 tool-segmented" role="radiogroup" aria-label="Tool Mode">
-          <label class="segmented-option">
-            <input type="radio" name="tool-mode" value="pan" checked />
-            <span>Pan</span>
-          </label>
-          <label class="segmented-option">
-            <input type="radio" name="tool-mode" value="select" />
-            <span>Select (+)</span>
-          </label>
-          <label class="segmented-option">
-            <input type="radio" name="tool-mode" value="erase" />
-            <span>Erase (-)</span>
-          </label>
-        </div>
-        <button id="btn-clear-selection" type="button" class="btn btn-secondary btn-xs" disabled>
-          Clear Selection
-        </button>
-        <span id="selection-count" class="selection-count">Full grid (no custom selection)</span>
-      </div>
-
       <div class="workspace">
         <aside class="sidebar">
           <section class="panel-group">
@@ -149,15 +128,57 @@
           </section>
         </aside>
 
-        <main id="viewport-container" class="viewport-container">
-          <canvas id="preview-canvas" class="preview-canvas"></canvas>
-          <div id="empty-state" class="empty-state">
-            <p>Open a PNG, WebP, JPG, or BMP spritesheet to begin.</p>
+        <div class="canvas-pane">
+          <div class="tool-bar" role="toolbar" aria-label="Canvas selection tools">
+            <div class="segmented-control segmented-control-3 tool-segmented" role="radiogroup" aria-label="Tool Mode">
+              <label class="segmented-option">
+                <input type="radio" name="tool-mode" value="pan" checked />
+                <span>Pan</span>
+              </label>
+              <label class="segmented-option">
+                <input type="radio" name="tool-mode" value="select" />
+                <span>Select (+)</span>
+              </label>
+              <label class="segmented-option">
+                <input type="radio" name="tool-mode" value="erase" />
+                <span>Erase (-)</span>
+              </label>
+            </div>
+            <button id="btn-clear-selection" type="button" class="btn btn-secondary btn-xs" disabled>
+              Clear
+            </button>
+            <span id="selection-count" class="selection-count">Full grid</span>
+
+            <div id="region-inspector" class="region-inspector hidden">
+              <label class="inline-field">
+                <span>X</span>
+                <input id="input-region-x" type="number" min="0" step="1" />
+              </label>
+              <label class="inline-field">
+                <span>Y</span>
+                <input id="input-region-y" type="number" min="0" step="1" />
+              </label>
+              <label class="inline-field">
+                <span>W</span>
+                <input id="input-region-w" type="number" min="1" step="1" />
+              </label>
+              <label class="inline-field">
+                <span>H</span>
+                <input id="input-region-h" type="number" min="1" step="1" />
+              </label>
+            </div>
           </div>
-          <div id="drop-overlay" class="drop-overlay hidden">
-            <span>Drop spritesheet to load</span>
-          </div>
-        </main>
+
+          <main id="viewport-container" class="viewport-container">
+            <canvas id="preview-canvas" class="preview-canvas"></canvas>
+            <div id="empty-state" class="empty-state">
+              <p>Open a PNG, WebP, JPG, or BMP spritesheet to begin.</p>
+            </div>
+            <div id="drop-overlay" class="drop-overlay hidden">
+              <span>Drop spritesheet to load</span>
+            </div>
+          </main>
+        </div>
       </div>
     </div>
 

@@ -25,6 +25,11 @@ const btnExport = requireElement<HTMLButtonElement>("btn-export");
 const imageMeta = requireElement<HTMLSpanElement>("image-meta");
 const zoomIndicator = requireElement<HTMLSpanElement>("zoom-indicator");
 const selectionCount = requireElement<HTMLSpanElement>("selection-count");
+const regionInspector = requireElement<HTMLDivElement>("region-inspector");
+const inputRegionX = requireElement<HTMLInputElement>("input-region-x");
+const inputRegionY = requireElement<HTMLInputElement>("input-region-y");
+const inputRegionW = requireElement<HTMLInputElement>("input-region-w");
+const inputRegionH = requireElement<HTMLInputElement>("input-region-h");
 const statusMessage = requireElement<HTMLParagraphElement>("status-message");
 const emptyState = requireElement<HTMLDivElement>("empty-state");
 const dropOverlay = requireElement<HTMLDivElement>("drop-overlay");
@@ -51,6 +56,7 @@ let currentOutputDir = "";
 let loadedImage: HTMLImageElement | null = null;
 let gridMode: GridMode = "size";
 let isSyncing = false;
+let isSyncingRegion = false;
 
 const preview = new CanvasPreview(
   previewCanvas,
@@ -58,10 +64,26 @@ const preview = new CanvasPreview(
   (zoom) => {
     zoomIndicator.textContent = `${Math.round(zoom * 100)}%`;
   },
-  (regions) => {
+  (regions, activeIndex) => {
     selectionCount.textContent =
-      regions.length > 0 ? `${regions.length} selected` : "Full grid (no custom selection)";
+      regions.length > 0 ? `${regions.length} selected` : "Full grid";
     btnClearSelection.disabled = regions.length === 0;
+
+    const activeRegion = activeIndex !== null ? regions[activeIndex] : undefined;
+    if (activeRegion) {
+      regionInspector.classList.remove("hidden");
+      isSyncingRegion = true;
+      try {
+        inputRegionX.value = String(activeRegion.x);
+        inputRegionY.value = String(activeRegion.y);
+        inputRegionW.value = String(activeRegion.w);
+        inputRegionH.value = String(activeRegion.h);
+      } finally {
+        isSyncingRegion = false;
+      }
+    } else {
+      regionInspector.classList.add("hidden");
+    }
   }
 );
 
@@ -321,6 +343,20 @@ document.querySelectorAll<HTMLInputElement>('input[name="tool-mode"]').forEach((
 
 btnClearSelection.addEventListener("click", () => {
   preview.clearSelection();
+});
+
+[inputRegionX, inputRegionY, inputRegionW, inputRegionH].forEach((el) => {
+  el.addEventListener("input", () => {
+    if (isSyncingRegion) {
+      return;
+    }
+    preview.updateActiveRegion({
+      x: parseNonNegativeInt(inputRegionX),
+      y: parseNonNegativeInt(inputRegionY),
+      w: parsePositiveInt(inputRegionW, 1),
+      h: parsePositiveInt(inputRegionH, 1),
+    });
+  });
 });
 
 [

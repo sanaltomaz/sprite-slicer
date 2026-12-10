@@ -26,18 +26,33 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 32;
 const FIT_MARGIN_PX = 32;
 const CHECKER_SIZE_PX = 16;
+const HANDLE_SIZE_PX = 7;
+const HANDLE_HIT_RADIUS_PX = 7;
+
+type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+interface ActiveRegionDrag {
+  kind: "move" | ResizeHandle;
+  originRegion: SliceRegion;
+  startImgX: number;
+  startImgY: number;
+}
 
 export class CanvasPreview {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly container: HTMLElement;
   private readonly onZoomChange?: (zoom: number) => void;
-  private readonly onSelectionChange?: (regions: SliceRegion[]) => void;
+  private readonly onSelectionChange?: (
+    regions: SliceRegion[],
+    activeIndex: number | null
+  ) => void;
 
   private image: HTMLImageElement | null = null;
   private imageData: ImageData | null = null;
   private cachedCells: CellRect[] = [];
   private selectedRegions: SliceRegion[] = [];
+  private activeRegionIndex: number | null = null;
 
   private zoom = 1;
   private panX = 0;
@@ -61,6 +76,7 @@ export class CanvasPreview {
   private isBrushing = false;
   private dragSelectionStart: { x: number; y: number } | null = null;
   private dragSelectionEnd: { x: number; y: number } | null = null;
+  private activeRegionDrag: ActiveRegionDrag | null = null;
   private isSpacePressed = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -70,7 +86,7 @@ export class CanvasPreview {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     onZoomChange?: (zoom: number) => void,
-    onSelectionChange?: (regions: SliceRegion[]) => void
+    onSelectionChange?: (regions: SliceRegion[], activeIndex: number | null) => void
   ) {
     const context = canvas.getContext("2d");
     if (!context) {
@@ -97,7 +113,8 @@ export class CanvasPreview {
     this.image = image;
     this.imageData = image ? this.extractImageData(image) : null;
     this.selectedRegions = [];
-    this.onSelectionChange?.([]);
+    this.activeRegionIndex = null;
+    this.emitSelectionChange();
     this.recomputeCachedCells();
 
     if (image) {
@@ -116,10 +133,32 @@ export class CanvasPreview {
   public setToolMode(mode: ToolMode): void {
     this.toolMode = mode;
     this.updateCursor();
+    this.scheduleRender();
   }
 
   public getSelectedRegions(): SliceRegion[] {
     return this.selectedRegions.map((region) => ({ ...region }));
+  }
+
+  public updateActiveRegion(next: SliceRegion): void {
+    if (
+      this.activeRegionIndex === null ||
+      !this.selectedRegions[this.activeRegionIndex] ||
+      !this.image
+    ) {
+      return;
+    }
+
+    const imgW = this.image.naturalWidth;
+    const imgH = this.image.naturalHeight;
+    const x = Math.max(0, Math.min(imgW - 1, Math.round(next.x)));
+    const y = Math.max(0, Math.min(imgH - 1, Math.round(next.y)));
+    const w = Math.max(1, Math.min(imgW - x, Math.round(next.w)));
+    const h = Math.max(1, Math.min(imgH - y, Math.round(next.h)));
+
+    this.selectedRegions[this.activeRegionIndex] = { x, y, w, h };
+    this.emitSelectionChange();
+    this.scheduleRender();
   }
 
   public selectAllVisibleCells(): void {
@@ -134,7 +173,7 @@ export class CanvasPreview {
       }
     }
     if (changed) {
-      this.onSelectionChange?.(this.getSelectedRegions());
+      this.emitSelectionChange();
       this.scheduleRender();
     }
   }
@@ -144,7 +183,8 @@ export class CanvasPreview {
       return;
     }
     this.selectedRegions = [];
-    this.onSelectionChange?.([]);
+    this.activeRegionIndex = null;
+    this.emitSelectionChange();
     this.scheduleRender();
   }
 
@@ -342,6 +382,10 @@ export class CanvasPreview {
     ctx.restore();
   }
 
+  private emitSelectionChange(): void {
+    this.onSelectionChange?.(this.getSelectedRegions(), this.activeRegionIndex);
+  }
+
   private drawSelectedRegions(): void {
     if (this.selectedRegions.length === 0 && !this.dragSelectionStart) {
       return;
@@ -354,6 +398,7 @@ export class CanvasPreview {
     ctx.textBaseline = "top";
 
     this.selectedRegions.forEach((region, index) => {
+      const isActive = index === this.activeRegionIndex;
       const x1 = Math.floor(this.panX + region.x * this.zoom) + 0.5;
       const y1 = Math.floor(this.panY + region.y * this.zoom) + 0.5;
       const x2 = Math.floor(this.panX + (region.x + region.w) * this.zoom) + 0.5;
@@ -361,19 +406,30 @@ export class CanvasPreview {
       const rectW = x2 - x1;
       const rectH = y2 - y1;
 
-      ctx.fillStyle = "rgba(34, 197, 94, 0.24)";
+      ctx.fillStyle = isActive ? "rgba(251, 191, 36, 0.22)" : "rgba(34, 197, 94, 0.24)";
       ctx.fillRect(x1, y1, rectW, rectH);
 
-      ctx.strokeStyle = "rgba(74, 222, 128, 0.95)";
+      ctx.strokeStyle = isActive ? "#fbbf24" : "rgba(74, 222, 128, 0.95)";
       ctx.strokeRect(x1, y1, rectW, rectH);
 
       if (rectW >= 20 && rectH >= 14) {
-        const label = String(index);
+        const label = isActive ? `${index} (${region.w}×${region.h})` : String(index);
         const textW = ctx.measureText(label).width;
         ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
         ctx.fillRect(x1 + 1, y1 + 1, textW + 6, 13);
-        ctx.fillStyle = "#86efac";
+        ctx.fillStyle = isActive ? "#fde68a" : "#86efac";
         ctx.fillText(label, x1 + 4, y1 + 2);
+      }
+
+      if (isActive && this.toolMode === "select") {
+        const handles = this.getHandleScreenPoints(region);
+        const half = Math.floor(HANDLE_SIZE_PX / 2);
+        for (const pt of Object.values(handles)) {
+          ctx.fillStyle = "#09090b";
+          ctx.fillRect(pt.x - half - 1, pt.y - half - 1, HANDLE_SIZE_PX + 2, HANDLE_SIZE_PX + 2);
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillRect(pt.x - half, pt.y - half, HANDLE_SIZE_PX, HANDLE_SIZE_PX);
+        }
       }
     });
 
@@ -403,6 +459,124 @@ export class CanvasPreview {
     }
 
     ctx.restore();
+  }
+
+  private getHandleScreenPoints(region: SliceRegion): Record<ResizeHandle, { x: number; y: number }> {
+    const x1 = Math.round(this.panX + region.x * this.zoom);
+    const y1 = Math.round(this.panY + region.y * this.zoom);
+    const x2 = Math.round(this.panX + (region.x + region.w) * this.zoom);
+    const y2 = Math.round(this.panY + (region.y + region.h) * this.zoom);
+    const xm = Math.round((x1 + x2) / 2);
+    const ym = Math.round((y1 + y2) / 2);
+
+    return {
+      nw: { x: x1, y: y1 },
+      n: { x: xm, y: y1 },
+      ne: { x: x2, y: y1 },
+      e: { x: x2, y: ym },
+      se: { x: x2, y: y2 },
+      s: { x: xm, y: y2 },
+      sw: { x: x1, y: y2 },
+      w: { x: x1, y: ym },
+    };
+  }
+
+  private hitTestActiveHandle(clientX: number, clientY: number): ResizeHandle | null {
+    if (this.activeRegionIndex === null || !this.selectedRegions[this.activeRegionIndex]) {
+      return null;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const handles = this.getHandleScreenPoints(this.selectedRegions[this.activeRegionIndex]);
+
+    for (const [name, pt] of Object.entries(handles) as [ResizeHandle, { x: number; y: number }][]) {
+      if (Math.abs(px - pt.x) <= HANDLE_HIT_RADIUS_PX && Math.abs(py - pt.y) <= HANDLE_HIT_RADIUS_PX) {
+        return name;
+      }
+    }
+    return null;
+  }
+
+  private hitTestRegionIndex(clientX: number, clientY: number): number | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const imgX = (clientX - rect.left - this.panX) / this.zoom;
+    const imgY = (clientY - rect.top - this.panY) / this.zoom;
+
+    for (let i = this.selectedRegions.length - 1; i >= 0; i -= 1) {
+      const r = this.selectedRegions[i];
+      if (imgX >= r.x && imgX < r.x + r.w && imgY >= r.y && imgY < r.y + r.h) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  private cursorForHandle(handle: ResizeHandle): string {
+    switch (handle) {
+      case "nw":
+      case "se":
+        return "nwse-resize";
+      case "ne":
+      case "sw":
+        return "nesw-resize";
+      case "n":
+      case "s":
+        return "ns-resize";
+      case "e":
+      case "w":
+        return "ew-resize";
+    }
+  }
+
+  private applyActiveRegionDrag(clientX: number, clientY: number): void {
+    if (!this.activeRegionDrag || this.activeRegionIndex === null || !this.image) {
+      return;
+    }
+
+    const pt = this.clientToClampedImagePixel(clientX, clientY);
+    const dx = pt.x - this.activeRegionDrag.startImgX;
+    const dy = pt.y - this.activeRegionDrag.startImgY;
+    const orig = this.activeRegionDrag.originRegion;
+    const imgW = this.image.naturalWidth;
+    const imgH = this.image.naturalHeight;
+
+    let next: SliceRegion;
+    if (this.activeRegionDrag.kind === "move") {
+      const x = Math.max(0, Math.min(imgW - orig.w, orig.x + dx));
+      const y = Math.max(0, Math.min(imgH - orig.h, orig.y + dy));
+      next = { x, y, w: orig.w, h: orig.h };
+    } else {
+      let left = orig.x;
+      let top = orig.y;
+      let right = orig.x + orig.w;
+      let bottom = orig.y + orig.h;
+      const handle = this.activeRegionDrag.kind;
+
+      if (handle.includes("w")) {
+        left = Math.max(0, Math.min(right - 1, orig.x + dx));
+      }
+      if (handle.includes("e")) {
+        right = Math.min(imgW, Math.max(left + 1, orig.x + orig.w + dx));
+      }
+      if (handle.includes("n")) {
+        top = Math.max(0, Math.min(bottom - 1, orig.y + dy));
+      }
+      if (handle.includes("s")) {
+        bottom = Math.min(imgH, Math.max(top + 1, orig.y + orig.h + dy));
+      }
+
+      next = {
+        x: left,
+        y: top,
+        w: Math.max(1, right - left),
+        h: Math.max(1, bottom - top),
+      };
+    }
+
+    this.selectedRegions[this.activeRegionIndex] = next;
+    this.emitSelectionChange();
+    this.scheduleRender();
   }
 
   private hasSelectedRegion(x: number, y: number, w: number, h: number): boolean {
@@ -450,7 +624,10 @@ export class CanvasPreview {
       (r) => !(imgX >= r.x && imgX < r.x + r.w && imgY >= r.y && imgY < r.y + r.h)
     );
     if (this.selectedRegions.length !== prevLen) {
-      this.onSelectionChange?.(this.getSelectedRegions());
+      if (this.activeRegionIndex !== null && this.activeRegionIndex >= this.selectedRegions.length) {
+        this.activeRegionIndex = null;
+      }
+      this.emitSelectionChange();
       this.scheduleRender();
     }
   }
@@ -510,6 +687,34 @@ export class CanvasPreview {
       if (isLeftClick && this.toolMode === "select" && this.image) {
         event.preventDefault();
         const pt = this.clientToClampedImagePixel(event.clientX, event.clientY);
+
+        const handleHit = this.hitTestActiveHandle(event.clientX, event.clientY);
+        if (handleHit && this.activeRegionIndex !== null) {
+          this.activeRegionDrag = {
+            kind: handleHit,
+            originRegion: { ...this.selectedRegions[this.activeRegionIndex] },
+            startImgX: pt.x,
+            startImgY: pt.y,
+          };
+          return;
+        }
+
+        const regionHit = this.hitTestRegionIndex(event.clientX, event.clientY);
+        if (regionHit !== null) {
+          this.activeRegionIndex = regionHit;
+          this.activeRegionDrag = {
+            kind: "move",
+            originRegion: { ...this.selectedRegions[regionHit] },
+            startImgX: pt.x,
+            startImgY: pt.y,
+          };
+          this.emitSelectionChange();
+          this.scheduleRender();
+          return;
+        }
+
+        this.activeRegionIndex = null;
+        this.emitSelectionChange();
         this.dragSelectionStart = pt;
         this.dragSelectionEnd = pt;
         this.scheduleRender();
@@ -535,6 +740,11 @@ export class CanvasPreview {
         return;
       }
 
+      if (this.activeRegionDrag) {
+        this.applyActiveRegionDrag(event.clientX, event.clientY);
+        return;
+      }
+
       if (this.dragSelectionStart) {
         this.dragSelectionEnd = this.clientToClampedImagePixel(event.clientX, event.clientY);
         this.scheduleRender();
@@ -543,17 +753,36 @@ export class CanvasPreview {
 
       if (this.isBrushing) {
         this.eraseAtClientPoint(event.clientX, event.clientY);
+        return;
+      }
+
+      if (this.toolMode === "select" && !this.isSpacePressed && this.image) {
+        const handleHit = this.hitTestActiveHandle(event.clientX, event.clientY);
+        if (handleHit) {
+          this.canvas.style.cursor = this.cursorForHandle(handleHit);
+        } else if (this.hitTestRegionIndex(event.clientX, event.clientY) !== null) {
+          this.canvas.style.cursor = "move";
+        } else {
+          this.canvas.style.cursor = "crosshair";
+        }
       }
     });
 
     window.addEventListener("mouseup", () => {
+      if (this.activeRegionDrag) {
+        this.activeRegionDrag = null;
+        this.updateCursor();
+        return;
+      }
+
       if (this.dragSelectionStart) {
         const draft = this.computeDraftRegion();
         this.dragSelectionStart = null;
         this.dragSelectionEnd = null;
         if (draft && !this.hasSelectedRegion(draft.x, draft.y, draft.w, draft.h)) {
           this.selectedRegions.push(draft);
-          this.onSelectionChange?.(this.getSelectedRegions());
+          this.activeRegionIndex = this.selectedRegions.length - 1;
+          this.emitSelectionChange();
         }
         this.scheduleRender();
         return;
@@ -568,10 +797,23 @@ export class CanvasPreview {
     });
 
     window.addEventListener("keydown", (event) => {
-      if (event.code === "Space" && !this.isInputFocused()) {
+      if (this.isInputFocused()) {
+        return;
+      }
+
+      if (event.code === "Space") {
         event.preventDefault();
         this.isSpacePressed = true;
         this.updateCursor();
+      } else if (
+        (event.code === "Delete" || event.code === "Backspace") &&
+        this.activeRegionIndex !== null
+      ) {
+        event.preventDefault();
+        this.selectedRegions.splice(this.activeRegionIndex, 1);
+        this.activeRegionIndex = null;
+        this.emitSelectionChange();
+        this.scheduleRender();
       }
     });
 

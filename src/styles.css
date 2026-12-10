@@ -46,19 +46,54 @@ body {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.canvas-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .tool-bar {
-  height: 38px;
+  min-height: 38px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 12px;
   background: #141418;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .tool-segmented {
-  width: 260px;
+  width: 240px;
+}
+
+.region-inspector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.region-inspector.hidden {
+  display: none;
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.inline-field input {
+  width: 54px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .top-bar-left,
@@ -286,6 +321,8 @@ input:disabled {
 
 .viewport-container {
   position: relative;
+  flex: 1;
+  min-height: 0;
   background: #111114;
   overflow: hidden;
 }
