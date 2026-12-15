@@ -8,7 +8,7 @@ description: Architecture Decision Record (ADR) authoring, status lifecycle, sup
 ## 1. When to Trigger This Skill
 Trigger this skill whenever a task involves:
 - Changing the Tauri IPC contract (`SliceConfig`, `SliceResult`, commands, or capabilities).
-- Changing module boundaries or responsibilities (`slicer.rs`, `lib.rs`, `src/ipc.ts`, `src/canvas-preview.ts`, `src/main.ts`).
+- Changing module boundaries or responsibilities (`slicer.rs`, `detector.rs`, `lib.rs`, `src/ipc.ts`, `src/canvas/*`, `src/ui/*`).
 - Adding, replacing, or removing core dependencies, crates, or rendering/export strategies.
 - Adopting or modifying project-wide engineering conventions or methodologies.
 
