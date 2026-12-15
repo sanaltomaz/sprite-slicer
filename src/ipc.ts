@@ -49,6 +49,10 @@ export async function detectGrid(imagePath: string): Promise<DetectedGrid> {
   return invoke<DetectedGrid>("detect_grid", { imagePath });
 }
 
+export async function allowAssetFile(imagePath: string): Promise<string> {
+  return invoke<string>("allow_asset_file", { imagePath });
+}
+
 export function toAssetUrl(filePath: string): string {
   return convertFileSrc(filePath);
 }
