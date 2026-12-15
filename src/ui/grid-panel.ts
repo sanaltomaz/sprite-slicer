@@ -8,9 +8,18 @@ import {
   type GridMarginsAndSpacing,
   type GridMode,
 } from "../grid-math";
-import { detectGrid, sliceSpritesheet, toAssetUrl } from "../ipc";
+import { allowAssetFile, detectGrid, sliceSpritesheet, toAssetUrl } from "../ipc";
 
 const SUPPORTED_EXTENSIONS = ["png", "webp", "jpg", "jpeg", "bmp"];
+
+function hasSupportedExtension(filePath: string): boolean {
+  const dotIdx = filePath.lastIndexOf(".");
+  if (dotIdx <= 0) {
+    return false;
+  }
+  const ext = filePath.slice(dotIdx + 1).toLowerCase();
+  return SUPPORTED_EXTENSIONS.includes(ext);
+}
 
 function extractBasename(path: string): string {
   const parts = path.split(/[\\/]/);
@@ -124,13 +133,21 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
     elements.inputRows.disabled = isSizeMode;
   };
 
-  const loadImageFromPath = (filePath: string): void => {
+  const loadImageFromPath = async (filePath: string): Promise<void> => {
+    let allowedPath: string;
+    try {
+      allowedPath = await allowAssetFile(filePath);
+    } catch (err) {
+      setStatus(String(err), true);
+      return;
+    }
+
     const img = new Image();
     img.onload = () => {
       loadedImage = img;
-      currentImagePath = filePath;
+      currentImagePath = allowedPath;
 
-      const filename = extractBasename(filePath);
+      const filename = extractBasename(allowedPath);
       elements.imageMeta.textContent = `${filename} — ${img.naturalWidth}x${img.naturalHeight} px`;
       if (elements.inputPrefix.value.trim() === "" || elements.inputPrefix.value === "sprite") {
         elements.inputPrefix.value = stripExtension(filename);
@@ -144,9 +161,9 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
       setStatus("");
     };
     img.onerror = () => {
-      setStatus(`Failed to load image preview for "${filePath}".`, true);
+      setStatus(`Failed to load image preview for "${allowedPath}".`, true);
     };
-    img.src = toAssetUrl(filePath);
+    img.src = toAssetUrl(allowedPath);
   };
 
   elements.btnOpenImage.addEventListener("click", async () => {
@@ -155,7 +172,7 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
       filters: [{ name: "Spritesheets", extensions: SUPPORTED_EXTENSIONS }],
     });
     if (typeof selected === "string") {
-      loadImageFromPath(selected);
+      await loadImageFromPath(selected);
     }
   });
 
@@ -304,7 +321,14 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
       elements.dropOverlay.classList.add("hidden");
       const firstPath = event.payload.paths[0];
       if (firstPath) {
-        loadImageFromPath(firstPath);
+        if (!hasSupportedExtension(firstPath)) {
+          setStatus(
+            "Unsupported file format. Please drop a PNG, WebP, JPG, or BMP image.",
+            true
+          );
+          return;
+        }
+        void loadImageFromPath(firstPath);
       }
     }
   });
