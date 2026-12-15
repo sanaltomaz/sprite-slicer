@@ -8,3 +8,6 @@ docker-out/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local audit checklists
+docs/audit-todo/
