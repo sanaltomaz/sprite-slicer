@@ -1,5 +1,9 @@
-use image::{imageops, GenericImageView, ImageFormat, RgbaImage};
+use image::{imageops, GenericImageView, ImageFormat, ImageReader, RgbaImage};
 use std::path::Path;
+
+const MAX_IMAGE_DIMENSION: u32 = 16_384;
+const MAX_IMAGE_PIXELS: u64 = 16_384 * 16_384;
+const RESERVED_PREFIX_CHARS: &[char] = &['/', '\\', '\0', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Explicit pixel rectangle to export from a spritesheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -9,6 +13,91 @@ pub struct SliceRegion {
     pub y: u32,
     pub w: u32,
     pub h: u32,
+}
+
+/// Validates that an export filename prefix is non-empty and safe against path traversal.
+pub fn validate_export_prefix(prefix: &str) -> Result<&str, String> {
+    let trimmed = prefix.trim();
+    if trimmed.is_empty() {
+        return Err("Export prefix must not be empty.".to_string());
+    }
+    if trimmed == "." || trimmed == ".." || trimmed.contains("..") {
+        return Err("Export prefix must not contain '..' or relative path segments.".to_string());
+    }
+    if trimmed.chars().any(|ch| RESERVED_PREFIX_CHARS.contains(&ch)) {
+        return Err(
+            "Export prefix contains invalid path or filename characters.".to_string(),
+        );
+    }
+    Ok(trimmed)
+}
+
+fn ensure_output_dir(output_dir: &Path) -> Result<(), String> {
+    if output_dir.exists() && !output_dir.is_dir() {
+        return Err(format!(
+            "Output path '{}' exists and is not a directory.",
+            output_dir.display()
+        ));
+    }
+    std::fs::create_dir_all(output_dir).map_err(|err| {
+        format!(
+            "Failed to create output directory '{}': {err}",
+            output_dir.display()
+        )
+    })
+}
+
+/// Validates that `image_path` is a regular file within safe dimension bounds and decodes it to RGBA8.
+pub fn load_rgba_image(image_path: &Path) -> Result<RgbaImage, String> {
+    if !image_path.is_file() {
+        return Err(format!(
+            "Spritesheet path '{}' does not exist or is not a regular file.",
+            image_path.display()
+        ));
+    }
+
+    let reader = ImageReader::open(image_path)
+        .map_err(|err| {
+            format!(
+                "Failed to open spritesheet '{}': {err}",
+                image_path.display()
+            )
+        })?
+        .with_guessed_format()
+        .map_err(|err| {
+            format!(
+                "Failed to detect image format for '{}': {err}",
+                image_path.display()
+            )
+        })?;
+
+    let (width, height) = reader.into_dimensions().map_err(|err| {
+        format!(
+            "Failed to read image dimensions for '{}': {err}",
+            image_path.display()
+        )
+    })?;
+
+    let total_pixels = (width as u64).saturating_mul(height as u64);
+    if width == 0
+        || height == 0
+        || width > MAX_IMAGE_DIMENSION
+        || height > MAX_IMAGE_DIMENSION
+        || total_pixels > MAX_IMAGE_PIXELS
+    {
+        return Err(format!(
+            "Spritesheet dimensions ({width}x{height}) exceed safe processing limits."
+        ));
+    }
+
+    let dynamic_image = image::open(image_path).map_err(|err| {
+        format!(
+            "Failed to decode spritesheet '{}': {err}",
+            image_path.display()
+        )
+    })?;
+
+    Ok(dynamic_image.to_rgba8())
 }
 
 /// Validates slicing parameters and slices an in-memory RGBA8 image into PNG frames.
@@ -33,10 +122,7 @@ pub fn slice_rgba_image(
         return Err("Tile width and height must be greater than zero.".to_string());
     }
 
-    let trimmed_prefix = prefix.trim();
-    if trimmed_prefix.is_empty() {
-        return Err("Export prefix must not be empty.".to_string());
-    }
+    let trimmed_prefix = validate_export_prefix(prefix)?;
 
     let (img_w, img_h) = rgba.dimensions();
     let bound_x = img_w.checked_sub(margin_right).ok_or_else(|| {
@@ -53,12 +139,7 @@ pub fn slice_rgba_image(
         return Err("Offset, margin, and tile dimensions exceed source image bounds.".to_string());
     }
 
-    std::fs::create_dir_all(output_dir).map_err(|err| {
-        format!(
-            "Failed to create output directory '{}': {err}",
-            output_dir.display()
-        )
-    })?;
+    ensure_output_dir(output_dir)?;
 
     let step_x = tile_w.checked_add(spacing_x);
     let step_y = tile_h.checked_add(spacing_y);
@@ -137,10 +218,7 @@ pub fn slice_rgba_regions(
         return Err("No regions selected for export.".to_string());
     }
 
-    let trimmed_prefix = prefix.trim();
-    if trimmed_prefix.is_empty() {
-        return Err("Export prefix must not be empty.".to_string());
-    }
+    let trimmed_prefix = validate_export_prefix(prefix)?;
 
     let (img_w, img_h) = rgba.dimensions();
     for region in regions {
@@ -154,12 +232,7 @@ pub fn slice_rgba_regions(
         }
     }
 
-    std::fs::create_dir_all(output_dir).map_err(|err| {
-        format!(
-            "Failed to create output directory '{}': {err}",
-            output_dir.display()
-        )
-    })?;
+    ensure_output_dir(output_dir)?;
 
     let mut exported_count: u32 = 0;
     let mut skipped_count: u32 = 0;
@@ -190,18 +263,9 @@ pub fn slice_spritesheet_regions(
     if regions.is_empty() {
         return Err("No regions selected for export.".to_string());
     }
-    if prefix.trim().is_empty() {
-        return Err("Export prefix must not be empty.".to_string());
-    }
+    validate_export_prefix(prefix)?;
 
-    let dynamic_image = image::open(image_path).map_err(|err| {
-        format!(
-            "Failed to open spritesheet '{}': {err}",
-            image_path.display()
-        )
-    })?;
-    let rgba = dynamic_image.to_rgba8();
-
+    let rgba = load_rgba_image(image_path)?;
     slice_rgba_regions(&rgba, output_dir, prefix, regions, skip_empty)
 }
 
@@ -224,18 +288,9 @@ pub fn slice_spritesheet_file(
     if tile_w == 0 || tile_h == 0 {
         return Err("Tile width and height must be greater than zero.".to_string());
     }
+    validate_export_prefix(prefix)?;
 
-    if prefix.trim().is_empty() {
-        return Err("Export prefix must not be empty.".to_string());
-    }
-
-    let dynamic_image = image::open(image_path).map_err(|err| {
-        format!(
-            "Failed to open spritesheet '{}': {err}",
-            image_path.display()
-        )
-    })?;
-    let rgba = dynamic_image.to_rgba8();
+    let rgba = load_rgba_image(image_path)?;
 
     slice_rgba_image(
         &rgba,
@@ -478,5 +533,24 @@ mod tests {
         );
         assert!(oob_err.is_err());
         assert!(!dir.path.exists());
+    }
+
+    #[test]
+    fn test_prefix_sanitization_rejects_path_traversal() {
+        let dir = TempTestDir::new("prefix_traversal");
+        let rgba = RgbaImage::from_pixel(32, 32, Rgba([255, 255, 255, 255]));
+
+        for bad_prefix in ["", "   ", ".", "..", "../evil", "sub/dir", r"sub\dir", "bad:name"] {
+            let res = slice_rgba_image(&rgba, &dir.path, bad_prefix, 16, 16, 0, 0, 0, 0, 0, 0, true);
+            assert!(res.is_err(), "expected prefix '{bad_prefix}' to fail");
+            assert!(!dir.path.exists());
+        }
+    }
+
+    #[test]
+    fn test_load_rgba_image_rejects_missing_file() {
+        let missing = std::env::temp_dir().join("sprite_slicer_nonexistent_test_file.png");
+        let err = load_rgba_image(&missing).expect_err("missing file must fail");
+        assert!(err.contains("does not exist"));
     }
 }

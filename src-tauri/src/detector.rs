@@ -28,13 +28,7 @@ struct AxisResult {
 
 /// Loads an image from disk and infers spritesheet grid parameters.
 pub fn detect_grid_file(image_path: &Path) -> Result<DetectedGrid, String> {
-    let img = image::open(image_path).map_err(|err| {
-        format!(
-            "Failed to open spritesheet '{}': {err}",
-            image_path.display()
-        )
-    })?;
-    let rgba = img.to_rgba8();
+    let rgba = crate::slicer::load_rgba_image(image_path)?;
     detect_grid_rgba(&rgba)
 }
 
