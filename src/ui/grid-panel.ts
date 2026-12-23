@@ -37,6 +37,7 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
   let loadedImage: HTMLImageElement | null = null;
   let gridMode: GridMode = "size";
   let isSyncing = false;
+  let loadToken = 0;
 
   const setStatus = (message: string, isError = false): void => {
     elements.statusMessage.textContent = message;
@@ -134,16 +135,27 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
   };
 
   const loadImageFromPath = async (filePath: string): Promise<void> => {
+    const token = ++loadToken;
     let allowedPath: string;
     try {
       allowedPath = await allowAssetFile(filePath);
     } catch (err) {
+      if (token !== loadToken) {
+        return;
+      }
       setStatus(String(err), true);
+      return;
+    }
+
+    if (token !== loadToken) {
       return;
     }
 
     const img = new Image();
     img.onload = () => {
+      if (token !== loadToken) {
+        return;
+      }
       loadedImage = img;
       currentImagePath = allowedPath;
 
@@ -161,6 +173,9 @@ export function initGridPanel(elements: AppElements, preview: CanvasPreview): vo
       setStatus("");
     };
     img.onerror = () => {
+      if (token !== loadToken) {
+        return;
+      }
       setStatus(`Failed to load image preview for "${allowedPath}".`, true);
     };
     img.src = toAssetUrl(allowedPath);
