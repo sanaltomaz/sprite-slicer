@@ -1,5 +1,6 @@
 import { computeGridCells, type CellRect, type GridParams } from "../grid-math";
 import type { SliceRegion } from "../ipc";
+import { CanvasInputController } from "./canvas-input";
 import { renderScene } from "./canvas-renderer";
 import { RegionEditor, type ToolMode } from "./region-editor";
 import { CanvasViewport } from "./viewport";
@@ -7,12 +8,81 @@ import { CanvasViewport } from "./viewport";
 export type { GridParams } from "../grid-math";
 export type { ToolMode } from "./region-editor";
 
+interface AlphaSummedAreaTable {
+  width: number;
+  height: number;
+  stride: number;
+  sums: Uint32Array;
+}
+
+function buildAlphaSummedAreaTable(image: HTMLImageElement): AlphaSummedAreaTable | null {
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+
+  const offscreen = document.createElement("canvas");
+  offscreen.width = width;
+  offscreen.height = height;
+  const offCtx = offscreen.getContext("2d");
+  if (!offCtx) {
+    return null;
+  }
+
+  offCtx.drawImage(image, 0, 0);
+  const { data } = offCtx.getImageData(0, 0, width, height);
+  const stride = width + 1;
+  const sums = new Uint32Array(stride * (height + 1));
+
+  for (let y = 0; y < height; y += 1) {
+    const dataRow = y * width;
+    const satRow = (y + 1) * stride;
+    const satPrevRow = y * stride;
+    let rowSum = 0;
+
+    for (let x = 0; x < width; x += 1) {
+      if (data[(dataRow + x) * 4 + 3] !== 0) {
+        rowSum += 1;
+      }
+      sums[satRow + x + 1] = rowSum + sums[satPrevRow + x + 1];
+    }
+  }
+
+  return { width, height, stride, sums };
+}
+
+function isRectTransparent(
+  sat: AlphaSummedAreaTable,
+  startX: number,
+  startY: number,
+  w: number,
+  h: number
+): boolean {
+  const x0 = Math.max(0, Math.min(sat.width, startX));
+  const y0 = Math.max(0, Math.min(sat.height, startY));
+  const x1 = Math.max(0, Math.min(sat.width, startX + w));
+  const y1 = Math.max(0, Math.min(sat.height, startY + h));
+  if (x1 <= x0 || y1 <= y0) {
+    return true;
+  }
+
+  const { sums, stride } = sat;
+  const opaqueCount =
+    sums[y1 * stride + x1] -
+    sums[y0 * stride + x1] -
+    sums[y1 * stride + x0] +
+    sums[y0 * stride + x0];
+  return opaqueCount === 0;
+}
+
 export class CanvasPreview {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly container: HTMLElement;
   private readonly viewport = new CanvasViewport();
   private readonly editor = new RegionEditor();
+  private readonly inputController: CanvasInputController;
   private readonly onZoomChange?: (zoom: number) => void;
   private readonly onSelectionChange?: (
     regions: SliceRegion[],
@@ -20,7 +90,7 @@ export class CanvasPreview {
   ) => void;
 
   private image: HTMLImageElement | null = null;
-  private imageData: ImageData | null = null;
+  private alphaSat: AlphaSummedAreaTable | null = null;
   private cachedCells: CellRect[] = [];
   private toolMode: ToolMode = "pan";
 
@@ -37,13 +107,7 @@ export class CanvasPreview {
   };
 
   private rafId: number | null = null;
-  private isPanning = false;
-  private isBrushing = false;
-  private isSpacePressed = false;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
-  private readonly abortController = new AbortController();
-  private resizeObserver: ResizeObserver;
+  private readonly resizeObserver: ResizeObserver;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -68,13 +132,22 @@ export class CanvasPreview {
     });
     this.resizeObserver.observe(this.container);
     this.syncCanvasSize();
-    this.bindEvents();
-    this.updateCursor();
+
+    this.inputController = new CanvasInputController(canvas, this.viewport, this.editor, {
+      getImageDimensions: () =>
+        this.image
+          ? { width: this.image.naturalWidth, height: this.image.naturalHeight }
+          : null,
+      getToolMode: () => this.toolMode,
+      onZoomChange: () => this.onZoomChange?.(this.viewport.zoom),
+      onSelectionChange: () => this.emitSelectionChange(),
+      onRequestRender: () => this.scheduleRender(),
+    });
   }
 
   public setImage(image: HTMLImageElement | null): void {
     this.image = image;
-    this.imageData = image ? this.extractImageData(image) : null;
+    this.alphaSat = image ? buildAlphaSummedAreaTable(image) : null;
     this.editor.clearSelection();
     this.emitSelectionChange();
     this.recomputeCachedCells();
@@ -94,7 +167,7 @@ export class CanvasPreview {
 
   public setToolMode(mode: ToolMode): void {
     this.toolMode = mode;
-    this.updateCursor();
+    this.inputController.updateCursor();
     this.scheduleRender();
   }
 
@@ -140,7 +213,7 @@ export class CanvasPreview {
   }
 
   public destroy(): void {
-    this.abortController.abort();
+    this.inputController.destroy();
     this.resizeObserver.disconnect();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -157,18 +230,6 @@ export class CanvasPreview {
     }
   }
 
-  private extractImageData(image: HTMLImageElement): ImageData | null {
-    const offscreen = document.createElement("canvas");
-    offscreen.width = image.naturalWidth;
-    offscreen.height = image.naturalHeight;
-    const offCtx = offscreen.getContext("2d");
-    if (!offCtx) {
-      return null;
-    }
-    offCtx.drawImage(image, 0, 0);
-    return offCtx.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
-  }
-
   private recomputeCachedCells(): void {
     if (!this.image) {
       this.cachedCells = [];
@@ -178,24 +239,9 @@ export class CanvasPreview {
       this.image.naturalWidth,
       this.image.naturalHeight,
       this.grid,
-      (x, y, w, h) => this.isCellTransparent(x, y, w, h)
+      (x, y, w, h) =>
+        this.alphaSat ? isRectTransparent(this.alphaSat, x, y, w, h) : false
     );
-  }
-
-  private isCellTransparent(startX: number, startY: number, w: number, h: number): boolean {
-    if (!this.imageData) {
-      return false;
-    }
-    const { data, width } = this.imageData;
-    for (let py = startY; py < startY + h; py += 1) {
-      const rowOffset = py * width;
-      for (let px = startX; px < startX + w; px += 1) {
-        if (data[(rowOffset + px) * 4 + 3] !== 0) {
-          return false;
-        }
-      }
-    }
-    return true;
   }
 
   private scheduleRender(): void {
@@ -220,226 +266,5 @@ export class CanvasPreview {
 
   private emitSelectionChange(): void {
     this.onSelectionChange?.(this.editor.getSelectedRegions(), this.editor.getActiveIndex());
-  }
-
-  private updateCursor(): void {
-    if (this.isPanning) {
-      this.canvas.style.cursor = "grabbing";
-    } else if (this.isSpacePressed || this.toolMode === "pan") {
-      this.canvas.style.cursor = "grab";
-    } else {
-      this.canvas.style.cursor = "crosshair";
-    }
-  }
-
-  private clientToClampedPixel(clientX: number, clientY: number): { x: number; y: number } {
-    if (!this.image) {
-      return { x: 0, y: 0 };
-    }
-    return this.viewport.clientToClampedImagePixel(
-      clientX,
-      clientY,
-      this.canvas.getBoundingClientRect(),
-      this.image.naturalWidth,
-      this.image.naturalHeight
-    );
-  }
-
-  private eraseAtClientPoint(clientX: number, clientY: number): void {
-    if (!this.image) {
-      return;
-    }
-    const pt = this.viewport.clientToImageFloat(
-      clientX,
-      clientY,
-      this.canvas.getBoundingClientRect()
-    );
-    if (this.editor.eraseAtPoint(pt.x, pt.y)) {
-      this.emitSelectionChange();
-      this.scheduleRender();
-    }
-  }
-
-  private bindEvents(): void {
-    const { signal } = this.abortController;
-
-    this.canvas.addEventListener(
-      "wheel",
-      (event) => {
-        if (!this.image) {
-          return;
-        }
-        event.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-        this.viewport.zoomAroundPoint(
-          this.viewport.zoom * factor,
-          event.clientX - rect.left,
-          event.clientY - rect.top
-        );
-        this.onZoomChange?.(this.viewport.zoom);
-        this.scheduleRender();
-      },
-      { passive: false, signal }
-    );
-
-    this.canvas.addEventListener("mousedown", (event) => {
-      const isMiddleClick = event.button === 1;
-      const isLeftClick = event.button === 0;
-      const shouldPan =
-        isMiddleClick || (isLeftClick && (this.isSpacePressed || this.toolMode === "pan"));
-
-      if (shouldPan) {
-        event.preventDefault();
-        this.isPanning = true;
-        this.lastPointerX = event.clientX;
-        this.lastPointerY = event.clientY;
-        this.updateCursor();
-        return;
-      }
-
-      if (isLeftClick && this.toolMode === "select" && this.image) {
-        event.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const pt = this.clientToClampedPixel(event.clientX, event.clientY);
-
-        const handleHit = this.editor.hitTestActiveHandle(
-          event.clientX - rect.left,
-          event.clientY - rect.top,
-          this.viewport
-        );
-        const activeIndex = this.editor.getActiveIndex();
-        if (handleHit && activeIndex !== null) {
-          this.editor.startRegionDrag(handleHit, activeIndex, pt.x, pt.y);
-          return;
-        }
-
-        const imgPt = this.viewport.clientToImageFloat(event.clientX, event.clientY, rect);
-        const regionHit = this.editor.hitTestRegionIndex(imgPt.x, imgPt.y);
-        if (regionHit !== null) {
-          this.editor.startRegionDrag("move", regionHit, pt.x, pt.y);
-          this.emitSelectionChange();
-          this.scheduleRender();
-          return;
-        }
-
-        this.editor.startMarquee(pt);
-        this.emitSelectionChange();
-        this.scheduleRender();
-        return;
-      }
-
-      if (isLeftClick && this.toolMode === "erase") {
-        event.preventDefault();
-        this.isBrushing = true;
-        this.eraseAtClientPoint(event.clientX, event.clientY);
-      }
-    }, { signal });
-
-    window.addEventListener("mousemove", (event) => {
-      if (this.isPanning) {
-        this.viewport.panBy(event.clientX - this.lastPointerX, event.clientY - this.lastPointerY);
-        this.lastPointerX = event.clientX;
-        this.lastPointerY = event.clientY;
-        this.scheduleRender();
-        return;
-      }
-
-      if (this.editor.isDraggingActiveRegion() && this.image) {
-        const pt = this.clientToClampedPixel(event.clientX, event.clientY);
-        if (
-          this.editor.applyRegionDrag(
-            pt.x,
-            pt.y,
-            this.image.naturalWidth,
-            this.image.naturalHeight
-          )
-        ) {
-          this.emitSelectionChange();
-          this.scheduleRender();
-        }
-        return;
-      }
-
-      if (this.editor.isDrawingMarquee()) {
-        this.editor.updateMarquee(this.clientToClampedPixel(event.clientX, event.clientY));
-        this.scheduleRender();
-        return;
-      }
-
-      if (this.isBrushing) {
-        this.eraseAtClientPoint(event.clientX, event.clientY);
-        return;
-      }
-
-      if (this.toolMode === "select" && !this.isSpacePressed && this.image) {
-        const rect = this.canvas.getBoundingClientRect();
-        const handleHit = this.editor.hitTestActiveHandle(
-          event.clientX - rect.left,
-          event.clientY - rect.top,
-          this.viewport
-        );
-        if (handleHit) {
-          this.canvas.style.cursor = this.editor.cursorForHandle(handleHit);
-          return;
-        }
-        const imgPt = this.viewport.clientToImageFloat(event.clientX, event.clientY, rect);
-        this.canvas.style.cursor =
-          this.editor.hitTestRegionIndex(imgPt.x, imgPt.y) !== null ? "move" : "crosshair";
-      }
-    }, { signal });
-
-    window.addEventListener("mouseup", () => {
-      if (this.editor.isDraggingActiveRegion()) {
-        this.editor.finishRegionDrag();
-        this.updateCursor();
-        return;
-      }
-
-      if (this.editor.isDrawingMarquee()) {
-        if (this.editor.commitMarquee()) {
-          this.emitSelectionChange();
-        }
-        this.scheduleRender();
-        return;
-      }
-
-      if (this.isPanning || this.isBrushing) {
-        this.isPanning = false;
-        this.isBrushing = false;
-        this.updateCursor();
-      }
-    }, { signal });
-
-    window.addEventListener("keydown", (event) => {
-      if (this.isInputFocused()) {
-        return;
-      }
-
-      if (event.code === "Space") {
-        event.preventDefault();
-        this.isSpacePressed = true;
-        this.updateCursor();
-      } else if (
-        (event.code === "Delete" || event.code === "Backspace") &&
-        this.editor.deleteActiveRegion()
-      ) {
-        event.preventDefault();
-        this.emitSelectionChange();
-        this.scheduleRender();
-      }
-    }, { signal });
-
-    window.addEventListener("keyup", (event) => {
-      if (event.code === "Space") {
-        this.isSpacePressed = false;
-        this.updateCursor();
-      }
-    }, { signal });
-  }
-
-  private isInputFocused(): boolean {
-    const active = document.activeElement;
-    return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
   }
 }
