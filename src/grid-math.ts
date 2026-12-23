@@ -41,8 +41,10 @@ export function computeColsAndRows(
   const availW = Math.max(0, imgW - bounds.offsetX - bounds.marginRight);
   const availH = Math.max(0, imgH - bounds.offsetY - bounds.marginBottom);
 
-  const cols = Math.max(1, Math.floor((availW + bounds.spacingX) / (tileW + bounds.spacingX)));
-  const rows = Math.max(1, Math.floor((availH + bounds.spacingY) / (tileH + bounds.spacingY)));
+  const stepX = Math.max(1, tileW + bounds.spacingX);
+  const stepY = Math.max(1, tileH + bounds.spacingY);
+  const cols = Math.max(1, Math.floor((availW + bounds.spacingX) / stepX));
+  const rows = Math.max(1, Math.floor((availH + bounds.spacingY) / stepY));
   return { cols, rows };
 }
 
