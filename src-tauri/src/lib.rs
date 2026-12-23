@@ -8,24 +8,24 @@ use tauri::Manager;
 const ALLOWED_IMAGE_EXTENSIONS: &[&str] = &["png", "webp", "jpg", "jpeg", "bmp"];
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SliceConfig {
-    pub image_path: String,
-    pub output_dir: String,
-    pub prefix: String,
-    pub tile_w: u32,
-    pub tile_h: u32,
-    pub offset_x: u32,
-    pub offset_y: u32,
-    #[serde(default)]
-    pub margin_right: u32,
-    #[serde(default)]
-    pub margin_bottom: u32,
-    pub spacing_x: u32,
-    pub spacing_y: u32,
-    pub skip_empty: bool,
-    #[serde(default)]
-    pub regions: Option<Vec<slicer::SliceRegion>>,
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum SliceConfig {
+    #[serde(rename_all = "camelCase")]
+    Grid {
+        image_path: String,
+        output_dir: String,
+        prefix: String,
+        #[serde(flatten)]
+        params: slicer::GridSliceParams,
+    },
+    #[serde(rename_all = "camelCase")]
+    Regions {
+        image_path: String,
+        output_dir: String,
+        prefix: String,
+        regions: Vec<slicer::SliceRegion>,
+        skip_empty: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -74,33 +74,37 @@ async fn allow_asset_file(app: tauri::AppHandle, image_path: String) -> Result<S
 
 #[tauri::command]
 async fn slice_spritesheet(config: SliceConfig) -> Result<SliceResult, String> {
-    let output_dir_display = config.output_dir.clone();
+    let output_dir_display = match &config {
+        SliceConfig::Grid { output_dir, .. } | SliceConfig::Regions { output_dir, .. } => {
+            output_dir.clone()
+        }
+    };
 
     let (exported_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || {
-        let image_path = PathBuf::from(&config.image_path);
-        let output_dir = PathBuf::from(&config.output_dir);
-
-        match config.regions {
-            Some(regions) => slicer::slice_spritesheet_regions(
-                &image_path,
-                &output_dir,
-                &config.prefix,
-                &regions,
-                config.skip_empty,
+        match config {
+            SliceConfig::Grid {
+                image_path,
+                output_dir,
+                prefix,
+                params,
+            } => slicer::slice_spritesheet_file(
+                &PathBuf::from(&image_path),
+                &PathBuf::from(&output_dir),
+                &prefix,
+                params,
             ),
-            None => slicer::slice_spritesheet_file(
-                &image_path,
-                &output_dir,
-                &config.prefix,
-                config.tile_w,
-                config.tile_h,
-                config.offset_x,
-                config.offset_y,
-                config.margin_right,
-                config.margin_bottom,
-                config.spacing_x,
-                config.spacing_y,
-                config.skip_empty,
+            SliceConfig::Regions {
+                image_path,
+                output_dir,
+                prefix,
+                regions,
+                skip_empty,
+            } => slicer::slice_spritesheet_regions(
+                &PathBuf::from(&image_path),
+                &PathBuf::from(&output_dir),
+                &prefix,
+                &regions,
+                skip_empty,
             ),
         }
     })

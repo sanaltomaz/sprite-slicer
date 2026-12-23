@@ -31,16 +31,17 @@
 - `ipc.ts`: Typed frontend IPC service layer wrapping `@tauri-apps/api/core` `invoke("slice_spritesheet", config)` and `invoke("detect_grid", { imagePath })`.
 - `canvas/viewport.ts`: Camera state (`zoom`, `panX`, `panY`), `fitToScreen`, zoom-around-point, and screen ↔ image pixel coordinate transforms.
 - `canvas/region-editor.ts`: Freeform selection state (`SliceRegion[]`), active region tracking, 8-handle hit-testing, resize/move drag math, marquee draft, and point erase.
-- `canvas/canvas-renderer.ts`: Stateless 2D Canvas rendering (`renderScene`, checkerboard backdrop, crisp `+0.5px` grid overlay, region boxes, labels, and resize handles).
-- `canvas/canvas-preview.ts`: Facade coordinating `CanvasViewport`, `RegionEditor`, `renderScene`, `ResizeObserver`, `requestAnimationFrame`, and pointer/keyboard events.
+- `canvas/canvas-renderer.ts`: Stateless 2D Canvas rendering (`renderScene`, cached `CanvasPattern` checkerboard with viewport culling, crisp `+0.5px` culled grid overlay, region boxes, labels, resize handles, and centralized `RENDER_THEME`).
+- `canvas/canvas-input.ts`: Pointer, wheel, and keyboard input controller with deterministic `AbortController` cleanup.
+- `canvas/canvas-preview.ts`: Facade coordinating `CanvasViewport`, `RegionEditor`, `CanvasInputController`, `renderScene`, `O(1)` alpha Summed-Area Table, `ResizeObserver`, and `requestAnimationFrame`.
 - `ui/region-inspector.ts`: Top toolbar tool-mode switching (`Pan` / `Select (+)` / `Erase (-)`), `Clear Selection`, and active region `X/Y/W/H` inspector sync.
 - `ui/grid-panel.ts`: Sidebar grid mode (`Cell Size` vs `Grid Count`), margins/spacing sync, `Auto-detect (Beta)` trigger, file/directory dialogs, drag-and-drop, and PNG export.
 
 ### Backend (`src-tauri/src/`)
 
-- `slicer.rs`: Implements grid slicing (`slice_rgba_image`) and freeform region slicing (`slice_rgba_regions`), validates bounds (including `margin_right` / `margin_bottom`), filters `alpha == 0` tiles, and writes PNG frames.
-- `detector.rs`: Implements Beta grid dimension auto-detection (`detect_grid_file`, `detect_grid_rgba`) via alpha projection and divisor fallback.
-- `lib.rs`: Registers `tauri_plugin_dialog` and exposes `slice_spritesheet` and `detect_grid` commands to the frontend via `tauri::generate_handler!`.
+- `slicer.rs`: Implements grid slicing (`slice_rgba_image` with `GridSliceParams`) and freeform region slicing (`slice_rgba_regions`), validates bounds (including `margin_right` / `margin_bottom`), filters `alpha == 0` tiles, and encodes PNG frames with a reusable scratch buffer and buffered `PngEncoder`.
+- `detector.rs`: Implements Beta grid dimension auto-detection (`detect_grid_file`, `detect_grid_rgba`) via alpha projection and divisor fallback using raw RGBA8 slice access.
+- `lib.rs`: Registers `tauri_plugin_dialog` and exposes `slice_spritesheet`, `detect_grid`, and `allow_asset_file` commands to the frontend via `tauri::generate_handler!`.
 - `main.rs`: Desktop application entrypoint delegating execution to `lib::run()`.
 
 ## 4. IPC Contract
@@ -49,21 +50,24 @@
 
 ```rust
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SliceConfig {
-    pub image_path: String,
-    pub output_dir: String,
-    pub prefix: String,
-    pub tile_w: u32,
-    pub tile_h: u32,
-    pub offset_x: u32,
-    pub offset_y: u32,
-    pub margin_right: u32,
-    pub margin_bottom: u32,
-    pub spacing_x: u32,
-    pub spacing_y: u32,
-    pub skip_empty: bool,
-    pub regions: Option<Vec<SliceRegion>>,
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum SliceConfig {
+    #[serde(rename_all = "camelCase")]
+    Grid {
+        image_path: String,
+        output_dir: String,
+        prefix: String,
+        #[serde(flatten)]
+        params: slicer::GridSliceParams,
+    },
+    #[serde(rename_all = "camelCase")]
+    Regions {
+        image_path: String,
+        output_dir: String,
+        prefix: String,
+        regions: Vec<slicer::SliceRegion>,
+        skip_empty: bool,
+    },
 }
 ```
 
