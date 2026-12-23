@@ -7,10 +7,15 @@ export interface SliceRegion {
   h: number;
 }
 
-export interface SliceConfig {
+interface BaseSliceConfig {
   imagePath: string;
   outputDir: string;
   prefix: string;
+  skipEmpty: boolean;
+}
+
+export interface GridSliceConfig extends BaseSliceConfig {
+  mode: "grid";
   tileW: number;
   tileH: number;
   offsetX: number;
@@ -19,9 +24,14 @@ export interface SliceConfig {
   marginBottom: number;
   spacingX: number;
   spacingY: number;
-  skipEmpty: boolean;
-  regions?: SliceRegion[];
 }
+
+export interface RegionsSliceConfig extends BaseSliceConfig {
+  mode: "regions";
+  regions: SliceRegion[];
+}
+
+export type SliceConfig = GridSliceConfig | RegionsSliceConfig;
 
 export interface SliceResult {
   exportedCount: number;

@@ -50,6 +50,10 @@ export interface AppElements {
   inputPrefix: HTMLInputElement;
   inputOutputDir: HTMLInputElement;
 
+  gridModeRadios: HTMLInputElement[];
+  toolModeRadios: HTMLInputElement[];
+  zoomPresetButtons: HTMLButtonElement[];
+
   previewCanvas: HTMLCanvasElement;
   viewportContainer: HTMLElement;
 }
@@ -88,6 +92,14 @@ export function getAppElements(): AppElements {
     inputSkipEmpty: requireElement<HTMLInputElement>("input-skip-empty"),
     inputPrefix: requireElement<HTMLInputElement>("input-prefix"),
     inputOutputDir: requireElement<HTMLInputElement>("input-output-dir"),
+
+    gridModeRadios: Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="grid-mode"]')
+    ),
+    toolModeRadios: Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="tool-mode"]')
+    ),
+    zoomPresetButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-zoom]")),
 
     previewCanvas: requireElement<HTMLCanvasElement>("preview-canvas"),
     viewportContainer: requireElement<HTMLElement>("viewport-container"),

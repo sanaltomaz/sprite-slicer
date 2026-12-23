@@ -12,7 +12,7 @@ export function initRegionInspector(
 ): RegionInspectorController {
   let isSyncingRegion = false;
 
-  document.querySelectorAll<HTMLInputElement>('input[name="tool-mode"]').forEach((radio) => {
+  elements.toolModeRadios.forEach((radio) => {
     radio.addEventListener("change", () => {
       if (radio.checked) {
         preview.setToolMode(radio.value as ToolMode);

@@ -261,12 +261,6 @@ body {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.selection-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
 .selection-count {
   font-family: var(--font-pixel-body);
   font-size: 16px;
