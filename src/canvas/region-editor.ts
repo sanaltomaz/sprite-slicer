@@ -15,6 +15,15 @@ interface ActiveRegionDrag {
   startImgY: number;
 }
 
+function isPointInRegion(imgX: number, imgY: number, region: SliceRegion): boolean {
+  return (
+    imgX >= region.x &&
+    imgX < region.x + region.w &&
+    imgY >= region.y &&
+    imgY < region.y + region.h
+  );
+}
+
 export class RegionEditor {
   private selectedRegions: SliceRegion[] = [];
   private activeRegionIndex: number | null = null;
@@ -120,8 +129,7 @@ export class RegionEditor {
 
   public hitTestRegionIndex(imgX: number, imgY: number): number | null {
     for (let i = this.selectedRegions.length - 1; i >= 0; i -= 1) {
-      const r = this.selectedRegions[i];
-      if (imgX >= r.x && imgX < r.x + r.w && imgY >= r.y && imgY < r.y + r.h) {
+      if (isPointInRegion(imgX, imgY, this.selectedRegions[i])) {
         return i;
       }
     }
@@ -258,13 +266,20 @@ export class RegionEditor {
 
   public eraseAtPoint(imgX: number, imgY: number): boolean {
     const prevLen = this.selectedRegions.length;
+    const activeRegion =
+      this.activeRegionIndex !== null ? this.selectedRegions[this.activeRegionIndex] ?? null : null;
+
     this.selectedRegions = this.selectedRegions.filter(
-      (r) => !(imgX >= r.x && imgX < r.x + r.w && imgY >= r.y && imgY < r.y + r.h)
+      (region) => !isPointInRegion(imgX, imgY, region)
     );
     if (this.selectedRegions.length === prevLen) {
       return false;
     }
-    if (this.activeRegionIndex !== null && this.activeRegionIndex >= this.selectedRegions.length) {
+
+    if (activeRegion !== null) {
+      const nextIndex = this.selectedRegions.indexOf(activeRegion);
+      this.activeRegionIndex = nextIndex === -1 ? null : nextIndex;
+    } else {
       this.activeRegionIndex = null;
     }
     return true;
