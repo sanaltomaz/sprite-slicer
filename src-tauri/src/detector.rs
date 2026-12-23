@@ -43,11 +43,15 @@ pub fn detect_grid_rgba(rgba: &RgbaImage) -> Result<DetectedGrid, String> {
     let mut row_occupied = vec![false; img_h as usize];
     let mut any_visible = false;
 
-    for (x, y, pixel) in rgba.enumerate_pixels() {
-        if pixel[3] > 0 {
-            col_occupied[x as usize] = true;
-            row_occupied[y as usize] = true;
-            any_visible = true;
+    let raw = rgba.as_raw();
+    let w = img_w as usize;
+    for (y, row) in raw.chunks_exact(w * 4).enumerate() {
+        for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+            if pixel[3] > 0 {
+                col_occupied[x] = true;
+                row_occupied[y] = true;
+                any_visible = true;
+            }
         }
     }
 
@@ -58,8 +62,8 @@ pub fn detect_grid_rgba(rgba: &RgbaImage) -> Result<DetectedGrid, String> {
     let col_runs = extract_runs(&col_occupied);
     let row_runs = extract_runs(&row_occupied);
 
-    let x_axis = detect_axis(img_w, &col_runs, |a, b| column_diff(rgba, a, b));
-    let y_axis = detect_axis(img_h, &row_runs, |a, b| row_diff(rgba, a, b));
+    let x_axis = detect_axis(img_w, &col_runs, |a, b| column_diff(raw, img_w, img_h, a, b));
+    let y_axis = detect_axis(img_h, &row_runs, |a, b| row_diff(raw, img_w, a, b));
 
     let method = if x_axis.used_alpha_projection || y_axis.used_alpha_projection {
         "alpha-projection".to_string()
@@ -132,57 +136,13 @@ where
     }
 
     if runs.len() >= 2 {
-        let offset = runs[0].0 as u32;
-        let last_end = runs
-            .last()
-            .map(|&(s, len)| (s + len) as u32)
-            .unwrap_or(axis_len);
-        let margin_end = axis_len.saturating_sub(last_end);
-
-        let strides: Vec<u32> = runs
-            .windows(2)
-            .map(|w| (w[1].0 - w[0].0) as u32)
-            .collect();
-        let stride = most_frequent_u32(&strides).max(1);
-
-        let max_run = runs
-            .iter()
-            .map(|&(_, len)| len as u32)
-            .filter(|&len| len <= stride)
-            .max()
-            .unwrap_or(stride)
-            .max(1);
-
-        let (tile, spacing) = if stride > max_run {
-            (max_run, stride - max_run)
-        } else {
-            (stride, 0)
-        };
-
-        let clamped_tile = tile
-            .min(axis_len.saturating_sub(offset).saturating_sub(margin_end))
-            .max(1);
-        return AxisResult {
-            tile: clamped_tile,
-            offset,
-            margin_end,
-            spacing,
-            used_alpha_projection: true,
-        };
+        return detect_multi_run_axis(axis_len, runs);
     }
 
     // Single contiguous occupied run: either packed tileset or single padded sprite.
-    if let Some(&(run_start, run_len)) = runs.first() {
-        let run_end = run_start + run_len;
-        let has_padding = run_start > 0 || run_end < axis_len as usize;
-        if has_padding && run_len > 0 {
-            return AxisResult {
-                tile: run_len as u32,
-                offset: run_start as u32,
-                margin_end: axis_len.saturating_sub(run_end as u32),
-                spacing: 0,
-                used_alpha_projection: true,
-            };
+    if let Some(&run) = runs.first() {
+        if let Some(result) = detect_single_run_axis(axis_len, run) {
+            return result;
         }
     }
 
@@ -196,26 +156,115 @@ where
     }
 }
 
+fn detect_multi_run_axis(axis_len: u32, runs: &[(usize, usize)]) -> AxisResult {
+    let offset = runs[0].0 as u32;
+    let last_end = runs
+        .last()
+        .map(|&(s, len)| (s + len) as u32)
+        .unwrap_or(axis_len);
+    let margin_end = axis_len.saturating_sub(last_end);
+
+    let strides: Vec<u32> = runs
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0) as u32)
+        .collect();
+    let stride = most_frequent_u32(&strides).max(1);
+
+    let max_run = runs
+        .iter()
+        .map(|&(_, len)| len as u32)
+        .filter(|&len| len <= stride)
+        .max()
+        .unwrap_or(stride)
+        .max(1);
+
+    let (tile, spacing) = if stride > max_run {
+        (max_run, stride - max_run)
+    } else {
+        (stride, 0)
+    };
+
+    let clamped_tile = tile
+        .min(axis_len.saturating_sub(offset).saturating_sub(margin_end))
+        .max(1);
+    AxisResult {
+        tile: clamped_tile,
+        offset,
+        margin_end,
+        spacing,
+        used_alpha_projection: true,
+    }
+}
+
+fn detect_single_run_axis(axis_len: u32, (run_start, run_len): (usize, usize)) -> Option<AxisResult> {
+    let run_end = run_start + run_len;
+    let has_padding = run_start > 0 || run_end < axis_len as usize;
+    if has_padding && run_len > 0 {
+        return Some(AxisResult {
+            tile: run_len as u32,
+            offset: run_start as u32,
+            margin_end: axis_len.saturating_sub(run_end as u32),
+            spacing: 0,
+            used_alpha_projection: true,
+        });
+    }
+    None
+}
+
+fn collect_divisor_candidates(axis_len: u32, standard_sizes: &[u32]) -> Vec<u32> {
+    let candidates: Vec<u32> = standard_sizes
+        .iter()
+        .copied()
+        .filter(|&s| s >= 8 && s <= axis_len / 2 && axis_len.is_multiple_of(s))
+        .collect();
+
+    if !candidates.is_empty() {
+        return candidates;
+    }
+
+    (8..=(axis_len / 2))
+        .filter(|&s| axis_len.is_multiple_of(s))
+        .collect()
+}
+
+fn score_divisor_candidate(
+    axis_len: u32,
+    size: u32,
+    adjacent_diffs: &[f64],
+    global_avg: f64,
+    standard_sizes: &[u32],
+) -> Option<f64> {
+    let count = axis_len / size;
+    if count < 2 {
+        return None;
+    }
+
+    let boundary_sum: f64 = (1..count)
+        .map(|k| adjacent_diffs[(k * size - 1) as usize])
+        .sum();
+    let boundary_avg = boundary_sum / (count - 1) as f64;
+
+    let std_bonus = if standard_sizes.contains(&size) {
+        0.05
+    } else {
+        0.0
+    };
+    let ratio = if global_avg > 1e-6 {
+        boundary_avg / global_avg
+    } else {
+        1.0
+    };
+
+    Some(ratio + std_bonus)
+}
+
 fn detect_divisor_fallback<F>(axis_len: u32, line_diff: F) -> u32
 where
     F: Fn(u32, u32) -> f64,
 {
     const STANDARD_SIZES: [u32; 8] = [64, 48, 32, 24, 16, 128, 96, 8];
 
-    let mut candidates: Vec<u32> = STANDARD_SIZES
-        .iter()
-        .copied()
-        .filter(|&s| s >= 8 && s <= axis_len / 2 && axis_len.is_multiple_of(s))
-        .collect();
-
-    if candidates.is_empty() {
-        for s in 8..=(axis_len / 2) {
-            if axis_len.is_multiple_of(s) {
-                candidates.push(s);
-            }
-        }
-    }
-
+    let candidates = collect_divisor_candidates(axis_len, &STANDARD_SIZES);
     if candidates.is_empty() {
         return axis_len;
     }
@@ -232,69 +281,61 @@ where
     let mut best_score = f64::NEG_INFINITY;
 
     for &size in &candidates {
-        let count = axis_len / size;
-        if count < 2 {
-            continue;
-        }
-
-        let mut boundary_sum = 0.0;
-        for k in 1..count {
-            let boundary_idx = (k * size - 1) as usize;
-            boundary_sum += adjacent_diffs[boundary_idx];
-        }
-        let boundary_avg = boundary_sum / (count - 1) as f64;
-
-        let std_bonus = if STANDARD_SIZES.contains(&size) {
-            0.05
-        } else {
-            0.0
-        };
-        let ratio = if global_avg > 1e-6 {
-            boundary_avg / global_avg
-        } else {
-            1.0
-        };
-        let score = ratio + std_bonus;
-
-        if score > best_score {
-            best_score = score;
-            best_size = size;
+        if let Some(score) =
+            score_divisor_candidate(axis_len, size, &adjacent_diffs, global_avg, &STANDARD_SIZES)
+        {
+            if score > best_score {
+                best_score = score;
+                best_size = size;
+            }
         }
     }
 
     best_size
 }
 
-fn pixel_distance(a: &[u8; 4], b: &[u8; 4]) -> f64 {
-    let dr = (a[0] as i32 - b[0] as i32).abs();
-    let dg = (a[1] as i32 - b[1] as i32).abs();
-    let db = (a[2] as i32 - b[2] as i32).abs();
-    let da = (a[3] as i32 - b[3] as i32).abs();
-    (dr + dg + db + da) as f64
-}
-
-fn column_diff(rgba: &RgbaImage, x1: u32, x2: u32) -> f64 {
-    let h = rgba.height();
-    if h == 0 {
+fn line_diff(raw: &[u8], len: usize, start_a: usize, start_b: usize, stride: usize) -> f64 {
+    if len == 0 {
         return 0.0;
     }
+
     let mut sum = 0.0;
-    for y in 0..h {
-        sum += pixel_distance(&rgba.get_pixel(x1, y).0, &rgba.get_pixel(x2, y).0);
+    let mut off_a = start_a;
+    let mut off_b = start_b;
+
+    for _ in 0..len {
+        let dr = (raw[off_a] as i32 - raw[off_b] as i32).abs();
+        let dg = (raw[off_a + 1] as i32 - raw[off_b + 1] as i32).abs();
+        let db = (raw[off_a + 2] as i32 - raw[off_b + 2] as i32).abs();
+        let da = (raw[off_a + 3] as i32 - raw[off_b + 3] as i32).abs();
+        sum += (dr + dg + db + da) as f64;
+        off_a += stride;
+        off_b += stride;
     }
-    sum / h as f64
+
+    sum / len as f64
 }
 
-fn row_diff(rgba: &RgbaImage, y1: u32, y2: u32) -> f64 {
-    let w = rgba.width();
-    if w == 0 {
-        return 0.0;
-    }
-    let mut sum = 0.0;
-    for x in 0..w {
-        sum += pixel_distance(&rgba.get_pixel(x, y1).0, &rgba.get_pixel(x, y2).0);
-    }
-    sum / w as f64
+fn column_diff(raw: &[u8], width: u32, height: u32, x1: u32, x2: u32) -> f64 {
+    let row_stride = (width as usize) * 4;
+    line_diff(
+        raw,
+        height as usize,
+        (x1 as usize) * 4,
+        (x2 as usize) * 4,
+        row_stride,
+    )
+}
+
+fn row_diff(raw: &[u8], width: u32, y1: u32, y2: u32) -> f64 {
+    let row_stride = (width as usize) * 4;
+    line_diff(
+        raw,
+        width as usize,
+        (y1 as usize) * row_stride,
+        (y2 as usize) * row_stride,
+        4,
+    )
 }
 
 #[cfg(test)]
