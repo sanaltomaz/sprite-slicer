@@ -42,6 +42,7 @@ export class CanvasPreview {
   private isSpacePressed = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private readonly abortController = new AbortController();
   private resizeObserver: ResizeObserver;
 
   constructor(
@@ -139,6 +140,7 @@ export class CanvasPreview {
   }
 
   public destroy(): void {
+    this.abortController.abort();
     this.resizeObserver.disconnect();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -259,6 +261,8 @@ export class CanvasPreview {
   }
 
   private bindEvents(): void {
+    const { signal } = this.abortController;
+
     this.canvas.addEventListener(
       "wheel",
       (event) => {
@@ -276,7 +280,7 @@ export class CanvasPreview {
         this.onZoomChange?.(this.viewport.zoom);
         this.scheduleRender();
       },
-      { passive: false }
+      { passive: false, signal }
     );
 
     this.canvas.addEventListener("mousedown", (event) => {
@@ -330,7 +334,7 @@ export class CanvasPreview {
         this.isBrushing = true;
         this.eraseAtClientPoint(event.clientX, event.clientY);
       }
-    });
+    }, { signal });
 
     window.addEventListener("mousemove", (event) => {
       if (this.isPanning) {
@@ -383,7 +387,7 @@ export class CanvasPreview {
         this.canvas.style.cursor =
           this.editor.hitTestRegionIndex(imgPt.x, imgPt.y) !== null ? "move" : "crosshair";
       }
-    });
+    }, { signal });
 
     window.addEventListener("mouseup", () => {
       if (this.editor.isDraggingActiveRegion()) {
@@ -405,7 +409,7 @@ export class CanvasPreview {
         this.isBrushing = false;
         this.updateCursor();
       }
-    });
+    }, { signal });
 
     window.addEventListener("keydown", (event) => {
       if (this.isInputFocused()) {
@@ -424,14 +428,14 @@ export class CanvasPreview {
         this.emitSelectionChange();
         this.scheduleRender();
       }
-    });
+    }, { signal });
 
     window.addEventListener("keyup", (event) => {
       if (event.code === "Space") {
         this.isSpacePressed = false;
         this.updateCursor();
       }
-    });
+    }, { signal });
   }
 
   private isInputFocused(): boolean {
